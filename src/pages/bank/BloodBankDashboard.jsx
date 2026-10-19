@@ -354,7 +354,7 @@ function RequestsPanel({ state, onChange }) {
                                                         </Field>
                                                         <Field label={t("Courier's phone")}>
                                                             <PhoneInput required value={courier.courier_phone}
-                                                                onChange={(e) => setCourier({ ...courier, courier_phone: e.target.value })} />
+                                                                onChange={(e) => setCourier({ ...courier, courier_phone: e?.target ? e.target.value : (typeof e === 'string' ? e : '') })} />
                                                         </Field>
                                                     </div>
                                                     <div className="actions">

@@ -23,7 +23,7 @@ export default function Profile() {
         date_of_birth: user.date_of_birth || '',
     });
     const [pw, setPw] = useState({ currentPassword: '', newPassword: '', confirm: '' });
-    const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
+    const set = (key) => (e) => setForm({ ...form, [key]: e?.target ? e.target.value : (typeof e === 'string' ? e : '') });
 
     const isPerson = user.role === 'donor' || user.role === 'recipient';
 

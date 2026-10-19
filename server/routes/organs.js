@@ -65,7 +65,7 @@ router.post('/pledge', ah(async (req, res) => {
     await audit(req, 'organ.pledged', {
         entityType: 'organ_pledge',
         entityId: saved.id,
-        details: { organs, emergency_name: emergencyName },
+        details: { organs: Array.isArray(organs) ? organs.join(', ') : organs, emergency_name: emergencyName },
     });
 
     await notifyRole('admin', {

@@ -236,7 +236,7 @@ export default function OrganPledgeSection() {
                                 </select>
                             </Field>
                             <Field label={t('Emergency Contact Phone')}>
-                                <PhoneInput required value={emergencyPhone} onChange={setEmergencyPhone} />
+                                <PhoneInput required value={emergencyPhone} onChange={(e) => setEmergencyPhone(e?.target ? e.target.value : (typeof e === 'string' ? e : ''))} />
                             </Field>
                         </div>
 

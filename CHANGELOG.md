@@ -13,9 +13,12 @@
   - Official, printable and downloadable Karnataka Organ Donor Pledge Card with card ID and 108/104 helplines.
   - Recipient organ match request workflow and tracking on the Karnataka waitlist.
   - Manager Organ Registry dashboard for authorized healthcare coordination.
+  - Fixed false error on organ request submission: registered missing audit actions (`organ.requested`, `organ.pledged`, `organ.revoked`, `organ.status_changed`) and categories in `server/utils/audit.js`.
+  - Enhanced frontend submission flow in `src/components/OrganRequestSection.jsx` and `src/hooks.js` to cleanly differentiate submission success from list refresh failures.
+  - Fixed phone input `[object Object]` bug across all forms by sanitizing `PhoneInput` props and state setters to strings.
 - Non-destructive Database Migrations: safe `users.language` migration supporting `kn` and remapping legacy `sw` preferences to `en`.
 
-Validation: 44 unit and security tests passed (including new Indian phone validation, translation completeness, placeholder integrity, and organ pledge rules); frontend lint passed with 0 warnings and 0 errors across 112 files; production Vite build passed.
+Validation: 52 unit, translation, and regression tests passed; frontend lint passed with 0 warnings and 0 errors across 113 files; production Vite build passed. All existing user data and organ request records preserved.
 
 ## 2026-10-10 — Security Recommendations and Snyk Findings
 

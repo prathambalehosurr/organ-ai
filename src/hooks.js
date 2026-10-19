@@ -9,13 +9,16 @@ export function useApi(path) {
     const [loading, setLoading] = useState(Boolean(path));
 
     const reload = useCallback(async () => {
-        if (!path) return;
+        if (!path) return null;
         setLoading(true);
         try {
-            setData(await api(path));
+            const result = await api(path);
+            setData(result);
             setError('');
+            return result;
         } catch (err) {
             setError(err.message);
+            return null;
         } finally {
             setLoading(false);
         }

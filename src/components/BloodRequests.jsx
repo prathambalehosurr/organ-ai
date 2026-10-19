@@ -82,7 +82,7 @@ export function RequestBlood({ defaultType, defaultBankId, onSent, note }) {
         doctor_name: '', doctor_reg_no: '', doctor_phone: '', doctor_declaration: false,
     };
     const [form, setForm] = useState(empty);
-    const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
+    const set = (key) => (e) => setForm({ ...form, [key]: e?.target ? e.target.value : (typeof e === 'string' ? e : '') });
 
     async function submit(e) {
         e.preventDefault();

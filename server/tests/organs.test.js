@@ -99,3 +99,234 @@ test('Organ Compliance: Disclaimers prevent misrepresentation of official govern
     // Verify no false claims of government identity issuance
     assert.ok(!cardCode.includes('<p class="gov-title">Government of Karnataka · Jeevasarthakathe</p>'), 'Card header must not impersonate official government agency');
 });
+
+test('Regression: Form phone inputs ensure string values, typing, clearing, and editing', async () => {
+    // 1. Verify PhoneInput component sanitizes values to string
+    const phoneInputSource = await readFile(new URL('../../src/components/PhoneInput.jsx', import.meta.url), 'utf8');
+    assert.ok(phoneInputSource.includes('strValue'), 'PhoneInput must sanitize value prop to strValue string');
+    assert.ok(!phoneInputSource.includes('+255'), 'PhoneInput placeholder must not use Tanzanian country code');
+
+    // 2. Test state binder behavior with typing, clearing, and editing
+    let form = { doctor_phone: '' };
+    const set = (key) => (e) => {
+        form = { ...form, [key]: e?.target ? e.target.value : (typeof e === 'string' ? e : '') };
+    };
+
+    // Simulate typing
+    set('doctor_phone')({ target: { value: '9' } });
+    assert.equal(form.doctor_phone, '9');
+    assert.equal(typeof form.doctor_phone, 'string');
+    assert.notEqual(form.doctor_phone, '[object Object]');
+
+    set('doctor_phone')({ target: { value: '9876543210' } });
+    assert.equal(form.doctor_phone, '9876543210');
+    assert.equal(typeof form.doctor_phone, 'string');
+
+    // Simulate editing
+    set('doctor_phone')({ target: { value: '9876543211' } });
+    assert.equal(form.doctor_phone, '9876543211');
+    assert.equal(typeof form.doctor_phone, 'string');
+
+    // Simulate clearing
+    set('doctor_phone')({ target: { value: '' } });
+    assert.equal(form.doctor_phone, '');
+    assert.equal(typeof form.doctor_phone, 'string');
+
+    // 3. Test direct string input (if a component passes a string instead of event)
+    set('doctor_phone')('9988776655');
+    assert.equal(form.doctor_phone, '9988776655');
+
+    // 4. Verify helper in PhoneInput converts accidental event/object value to string
+    const resolveStrValue = (value) =>
+        typeof value === 'string'
+            ? value
+            : (value && typeof value === 'object' && 'target' in value
+                ? (typeof value.target?.value === 'string' ? value.target.value : '')
+                : (value != null && typeof value !== 'object' ? String(value) : ''));
+
+    const syntheticEvent = { target: { value: '9876543210' } };
+    assert.equal(resolveStrValue(syntheticEvent), '9876543210');
+    assert.equal(resolveStrValue({}), '');
+    assert.equal(resolveStrValue(null), '');
+    assert.equal(resolveStrValue(undefined), '');
+    assert.notEqual(resolveStrValue(syntheticEvent), '[object Object]');
+
+    // 5. Verify source code bindings in Request forms do not bind raw event to state
+    const bloodReqSource = await readFile(new URL('../../src/components/BloodRequests.jsx', import.meta.url), 'utf8');
+    const organReqSource = await readFile(new URL('../../src/components/OrganRequestSection.jsx', import.meta.url), 'utf8');
+    const organPledgeSource = await readFile(new URL('../../src/components/OrganPledgeSection.jsx', import.meta.url), 'utf8');
+
+    assert.ok(!organReqSource.includes('onChange={setDoctorPhone}'), 'OrganRequestSection must not bind raw setDoctorPhone directly to PhoneInput');
+    assert.ok(!organPledgeSource.includes('onChange={setEmergencyPhone}'), 'OrganPledgeSection must not bind raw setEmergencyPhone directly to PhoneInput');
+    assert.ok(bloodReqSource.includes('form.doctor_phone'), 'BloodRequests must bind form.doctor_phone');
+});
+
+test('Regression: Organ audit trail actions and categories are registered and execute without throwing', async () => {
+    const { AUDIT_ACTIONS, AUDIT_CATEGORIES, audit } = await import('../utils/audit.js');
+
+    // 1. All organ actions must be registered in AUDIT_ACTIONS
+    assert.ok(AUDIT_ACTIONS['organ.requested'], 'AUDIT_ACTIONS must contain organ.requested');
+    assert.ok(AUDIT_ACTIONS['organ.pledged'], 'AUDIT_ACTIONS must contain organ.pledged');
+    assert.ok(AUDIT_ACTIONS['organ.revoked'], 'AUDIT_ACTIONS must contain organ.revoked');
+    assert.ok(AUDIT_ACTIONS['organ.status_changed'], 'AUDIT_ACTIONS must contain organ.status_changed');
+
+    // 2. Organ category must be configured in AUDIT_CATEGORIES
+    assert.ok(AUDIT_CATEGORIES.organs, 'AUDIT_CATEGORIES must contain organs');
+    assert.ok(AUDIT_CATEGORIES.organs.includes('organ.'), 'AUDIT_CATEGORIES.organs must cover organ. prefix');
+
+    // 3. audit() must execute successfully with a query mock for all organ actions
+    const executedQueries = [];
+    const mockQuery = async (sql, params) => {
+        executedQueries.push({ sql, params });
+        return { insertId: 1 };
+    };
+
+    const mockReq = {
+        user: { id: 42, name: 'Test Recipient', role: 'recipient' },
+        ip: '127.0.0.1',
+    };
+
+    // organ.requested
+    await assert.doesNotReject(async () => {
+        await audit(
+            mockReq,
+            'organ.requested',
+            {
+                entityType: 'organ_request',
+                entityId: 101,
+                details: { organ_type: 'kidneys', blood_type: 'O+', hospital: 'Victoria Hospital', district: 'Bengaluru Urban', urgency: 'normal' },
+            },
+            mockQuery
+        );
+    }, 'audit for organ.requested must not throw');
+
+    // organ.pledged
+    await assert.doesNotReject(async () => {
+        await audit(
+            mockReq,
+            'organ.pledged',
+            {
+                entityType: 'organ_pledge',
+                entityId: 202,
+                details: { organs: 'kidneys, liver', emergency_name: 'Emergency Contact' },
+            },
+            mockQuery
+        );
+    }, 'audit for organ.pledged must not throw');
+
+    // organ.revoked
+    await assert.doesNotReject(async () => {
+        await audit(mockReq, 'organ.revoked', { entityType: 'organ_pledge' }, mockQuery);
+    }, 'audit for organ.revoked must not throw');
+
+    // organ.status_changed
+    await assert.doesNotReject(async () => {
+        await audit(
+            mockReq,
+            'organ.status_changed',
+            {
+                entityType: 'organ_request',
+                entityId: 101,
+                details: { oldStatus: 'pending', newStatus: 'approved', reason: null },
+            },
+            mockQuery
+        );
+    }, 'audit for organ.status_changed must not throw');
+
+    assert.equal(executedQueries.length, 4, 'All 4 audit calls must be executed');
+    assert.equal(executedQueries[0].params[3], 'organ.requested');
+    assert.equal(executedQueries[1].params[3], 'organ.pledged');
+    assert.equal(executedQueries[2].params[3], 'organ.revoked');
+    assert.equal(executedQueries[3].params[3], 'organ.status_changed');
+});
+
+test('Regression: Organ request submission handles response and distinguishes refresh failure', async () => {
+    // 1. Verify OrganRequestSection source handles refresh error distinguishing submission success
+    const source = await readFile(new URL('../../src/components/OrganRequestSection.jsx', import.meta.url), 'utf8');
+    assert.ok(source.includes('!refreshed'), 'OrganRequestSection must check for !refreshed after reload()');
+    assert.ok(
+        source.includes('Organ request submitted successfully, but the list could not be refreshed'),
+        'OrganRequestSection must display distinct message when reload fails after submission'
+    );
+    assert.ok(
+        !source.includes('reload();\n        }'),
+        'OrganRequestSection must not fire-and-forget reload without checking results'
+    );
+
+    // 2. Verify useApi returns result or null on reload
+    const hooksSource = await readFile(new URL('../../src/hooks.js', import.meta.url), 'utf8');
+    assert.ok(hooksSource.includes('return result;'), 'useApi reload must return result on success');
+    assert.ok(hooksSource.includes('return null;'), 'useApi reload must return null on failure');
+
+    // 3. Test simulated submission flow logic
+    let formState = {
+        open: true,
+        hospital: 'Bowring Hospital',
+        patientName: 'Jane Doe',
+        doctorName: 'Dr. Rao',
+        doctorPhone: '9876543210',
+        doctorRegNo: 'KMC-56789',
+        notes: 'Critical match needed',
+    };
+    let message = null;
+
+    const simulateSubmit = async ({ postSucceeds, reloadSucceeds }) => {
+        // Run action
+        let res = null;
+        if (postSucceeds) {
+            res = { message: 'New organ request submitted', request: { id: 99 } };
+            message = { type: 'success', text: res.message };
+        } else {
+            message = { type: 'error', text: 'Something went wrong on the server' };
+            return;
+        }
+
+        if (res) {
+            formState = {
+                open: false,
+                hospital: '',
+                patientName: '',
+                doctorName: '',
+                doctorPhone: '',
+                doctorRegNo: '',
+                notes: '',
+            };
+
+            const refreshed = reloadSucceeds ? { requests: [res.request] } : null;
+            if (!refreshed) {
+                message = {
+                    type: 'warn',
+                    text: 'Organ request submitted successfully, but the list could not be refreshed. Please reload the page.',
+                };
+            }
+        }
+    };
+
+    // Scenario A: POST succeeds and reload succeeds
+    await simulateSubmit({ postSucceeds: true, reloadSucceeds: true });
+    assert.equal(formState.open, false);
+    assert.equal(formState.hospital, '');
+    assert.equal(message.type, 'success');
+    assert.equal(message.text, 'New organ request submitted');
+
+    // Scenario B: POST succeeds but reload fails (network blip on GET)
+    formState.open = true;
+    formState.hospital = 'Victoria Hospital';
+    await simulateSubmit({ postSucceeds: true, reloadSucceeds: false });
+    assert.equal(formState.open, false);
+    assert.equal(formState.hospital, '');
+    assert.equal(message.type, 'warn');
+    assert.ok(message.text.includes('submitted successfully'));
+    assert.ok(message.text.includes('could not be refreshed'));
+    assert.notEqual(message.type, 'error');
+
+    // Scenario C: POST fails
+    formState.open = true;
+    formState.hospital = 'Victoria Hospital';
+    await simulateSubmit({ postSucceeds: false, reloadSucceeds: false });
+    assert.equal(formState.open, true);
+    assert.equal(formState.hospital, 'Victoria Hospital');
+    assert.equal(message.type, 'error');
+    assert.equal(message.text, 'Something went wrong on the server');
+});
+

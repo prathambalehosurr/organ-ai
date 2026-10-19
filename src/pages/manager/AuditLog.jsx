@@ -13,6 +13,7 @@ const CATEGORY_LABELS = {
     stock: 'Stock',
     messages: 'Appeals and messages',
     system: 'System',
+    organs: 'Organs and tissues',
 };
 
 const WARNING_ACTIONS = ['auth.login_failed', 'auth.login_blocked', 'user.deleted', 'stock.discarded', 'stock.expired'];

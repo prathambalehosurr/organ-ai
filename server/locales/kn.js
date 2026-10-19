@@ -359,5 +359,9 @@ export default {
     "Open the system": "ವೇದಿಕೆಯನ್ನು ತೆರೆಯಿರಿ",
     "Reset your password": "ನಿಮ್ಮ ಗುಪ್ತಪದವನ್ನು ಮರುಹೊಂದಿಸಿ",
     "Click the button below to reset your password. The link expires in 1 hour.": "ನಿಮ್ಮ ಗುಪ್ತಪದವನ್ನು ಮರುಹೊಂದಿಸಲು ಕೆಳಗಿನ ಬಟನ್ ಕ್ಲಿಕ್ ಮಾಡಿ. ಈ ಲಿಂಕ್ 1 ಗಂಟೆಯಲ್ಲಿ ಮುಕ್ತಾಯಗೊಳ್ಳುತ್ತದೆ.",
-    "If you did not ask for this, you can safely ignore this email.": "ನೀವು ಇದನ್ನು ವಿನಂತಿಸದಿದ್ದರೆ, ಈ ಇಮೇಲ್ ಅನ್ನು ಸುರಕ್ಷಿತವಾಗಿ ನಿರ್ಲಕ್ಷಿಸಬಹುದು."
+    "If you did not ask for this, you can safely ignore this email.": "ನೀವು ಇದನ್ನು ವಿನಂತಿಸದಿದ್ದರೆ, ಈ ಇಮೇಲ್ ಅನ್ನು ಸುರಕ್ಷಿತವಾಗಿ ನಿರ್ಲಕ್ಷಿಸಬಹುದು.",
+    "Registered an organ donation pledge for {organs}": "ಅಂಗಾಂಗ ದಾನದ ಪ್ರತಿಜ್ಞೆಯನ್ನು ದಾಖಲಿಸಲಾಗಿದೆ: {organs}",
+    "Revoked their organ donation pledge": "ಅಂಗಾಂಗ ದಾನದ ಪ್ರತಿಜ್ಞೆಯನ್ನು ಹಿಂಪಡೆಯಲಾಗಿದೆ",
+    "Requested organ match for {organ_type} ({urgency}) at {hospital}, {district}": "{hospital}, {district} ನಲ್ಲಿ {organ_type} ({urgency}) ಗಾಗಿ ಅಂಗಾಂಗ ಹೊಂದಾಣಿಕೆ ವಿನಂತಿಸಲಾಗಿದೆ",
+    "Changed organ request status from {oldStatus} to {newStatus}": "ಅಂಗಾಂಗ ವಿನಂತಿ ಸ್ಥಿತಿಯನ್ನು {oldStatus} ರಿಂದ {newStatus} ಗೆ ಬದಲಾಯಿಸಲಾಗಿದೆ"
 };

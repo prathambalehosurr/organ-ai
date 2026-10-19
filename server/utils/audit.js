@@ -49,6 +49,11 @@ export const AUDIT_ACTIONS = {
     // System
     'system.reminders': 'Ran the eligibility reminders: {count} sent',
     'system.expiry_check': 'Ran the expiry check: {expired} bag(s) removed, {warned} warning(s) sent',
+    // Organs and tissues
+    'organ.pledged': 'Registered an organ donation pledge for {organs}',
+    'organ.revoked': 'Revoked their organ donation pledge',
+    'organ.requested': 'Requested organ match for {organ_type} ({urgency}) at {hospital}, {district}',
+    'organ.status_changed': 'Changed organ request status from {oldStatus} to {newStatus}',
 };
 
 // Groups for the manager's filter: each lists the action prefixes it covers.
@@ -59,6 +64,7 @@ export const AUDIT_CATEGORIES = {
     stock: ['stock.'],
     messages: ['appeal.', 'notification.'],
     system: ['system.'],
+    organs: ['organ.'],
 };
 
 /*

@@ -64,7 +64,20 @@ export default function OrganRequestSection() {
             setDoctorPhone('');
             setDoctorRegNo('');
             setNotes('');
-            reload();
+            try {
+                const refreshed = await reload();
+                if (!refreshed) {
+                    createRequest.setMessage({
+                        type: 'warn',
+                        text: t('Organ request submitted successfully, but the list could not be refreshed. Please reload the page.'),
+                    });
+                }
+            } catch {
+                createRequest.setMessage({
+                    type: 'warn',
+                    text: t('Organ request submitted successfully, but the list could not be refreshed. Please reload the page.'),
+                });
+            }
         }
     };
 
@@ -149,7 +162,7 @@ export default function OrganRequestSection() {
                                 />
                             </Field>
                             <Field label={t("Doctor's phone")}>
-                                <PhoneInput required value={doctorPhone} onChange={setDoctorPhone} />
+                                <PhoneInput required value={doctorPhone} onChange={(e) => setDoctorPhone(e?.target ? e.target.value : (typeof e === 'string' ? e : ''))} />
                             </Field>
                             <Field
                                 label={t('KMC / NMC registration number (optional)')}
@@ -183,7 +196,9 @@ export default function OrganRequestSection() {
             )}
 
             <Card title={t('My Organ Requests')}>
-                {loading ? (
+                {requestsApi.error ? (
+                    <Alert message={{ type: 'error', text: requestsApi.error }} />
+                ) : loading ? (
                     <Loading />
                 ) : !requests.length ? (
                     <Empty message={t('No organ requests submitted yet.')} />
