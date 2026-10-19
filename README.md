@@ -3,7 +3,7 @@
 A comprehensive, production-oriented healthcare platform connecting **blood & organ donors**, **recipients**, **blood banks**, **hospitals**, and the **Blood Bank Manager (admin)** across **Karnataka, India**.
 Full bilingual support in **English** and **Kannada (ಕನ್ನಡ)**. Built with React 19 + Vite frontend, Node.js/Express REST API, and MySQL database.
 
-Maintained by [Billy Patrick](https://github.com/billybuilds-tech).
+Maintained by Pratham Balehosur
 
 ## Highlights
 
