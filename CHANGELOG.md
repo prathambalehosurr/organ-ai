@@ -20,7 +20,14 @@
   - Added bilingual English and Kannada localization for all NOTTO notices and card clarity banners.
 - Non-destructive Database Migrations: safe `users.language` migration supporting `kn` and remapping legacy `sw` preferences to `en`.
 
-Validation: 52 unit, translation, security, and compliance tests passed; frontend lint passed with 0 warnings and 0 errors across 113 files; production Vite build passed. All existing user data and database records preserved.
+- Donor Dashboard Blank-Page Resilience:
+  - Fixed blank-page crash caused by lazy-loaded dynamic imports failing when external dependencies (`html-escaper`, `file-saver`) were discovered during Vite runtime optimization.
+  - Added resilient retry helper `safeLazy` in `src/App.jsx` to gracefully recover from 504 Outdated Optimize Dep chunk invalidations and transient network errors.
+  - Implemented `ErrorBoundary` in `src/components/ui.jsx` and wrapped post-login dashboard routes in `src/components/Layout.jsx` to prevent unhandled component errors from crashing the page.
+  - Defensive `(FileSaver?.saveAs || FileSaver)` calls in `src/utils/organPledgeCard.js`, `src/utils/donorCard.js`, and `src/utils/certificate.js`.
+  - Updated `scripts/check-security-ui.mjs` test credentials to use valid Karnataka district and Indian mobile number format.
+
+Validation: 52 unit, translation, security, and compliance tests passed; 10 browser UI security checks passed; frontend oxlint passed with 0 warnings and 0 errors across 113 files; production Vite build passed (`vite v8.3.2`). All existing user data and database records preserved.
 
 ## 2026-10-10 — Security Recommendations and Snyk Findings
 

@@ -41,5 +41,6 @@ export function downloadDonorCard(card) {
   </div>
 </div></body></html>`;
 
-    FileSaver.saveAs(new Blob([html], { type: 'text/html;charset=utf-8' }), `donor-card-${encodeURIComponent(String(card.donorNumber))}.html`);
+    const save = FileSaver?.saveAs || FileSaver;
+    save(new Blob([html], { type: 'text/html;charset=utf-8' }), `donor-card-${encodeURIComponent(String(card.donorNumber))}.html`);
 }

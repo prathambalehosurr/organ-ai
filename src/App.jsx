@@ -8,16 +8,28 @@ import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
 
 // Each role's dashboard is loaded only when that role logs in, keeping the first download small.
+// Retrying dynamic import protects against stale cache, temporary network errors, and on-demand Vite dep re-bundling.
+function safeLazy(loader) {
+    return lazy(async () => {
+        try {
+            return await loader();
+        } catch (err) {
+            console.warn('Dynamic import failed, retrying once...', err);
+            return await loader();
+        }
+    });
+}
+
 const DASHBOARDS = {
-    donor: lazy(() => import('./pages/donor/DonorDashboard.jsx')),
-    recipient: lazy(() => import('./pages/recipient/RecipientDashboard.jsx')),
-    bloodbank: lazy(() => import('./pages/bank/BloodBankDashboard.jsx')),
-    admin: lazy(() => import('./pages/manager/ManagerDashboard.jsx')),
+    donor: safeLazy(() => import('./pages/donor/DonorDashboard.jsx')),
+    recipient: safeLazy(() => import('./pages/recipient/RecipientDashboard.jsx')),
+    bloodbank: safeLazy(() => import('./pages/bank/BloodBankDashboard.jsx')),
+    admin: safeLazy(() => import('./pages/manager/ManagerDashboard.jsx')),
 };
-const Profile = lazy(() => import('./pages/Profile.jsx'));
-const Notifications = lazy(() => import('./pages/Notifications.jsx'));
-const ForgotPassword = lazy(() => import('./pages/ForgotPassword.jsx'));
-const ResetPassword = lazy(() => import('./pages/ResetPassword.jsx'));
+const Profile = safeLazy(() => import('./pages/Profile.jsx'));
+const Notifications = safeLazy(() => import('./pages/Notifications.jsx'));
+const ForgotPassword = safeLazy(() => import('./pages/ForgotPassword.jsx'));
+const ResetPassword = safeLazy(() => import('./pages/ResetPassword.jsx'));
 
 // Pages after login share one layout (side menu, notifications), kept while moving between them.
 function RequireAuth() {

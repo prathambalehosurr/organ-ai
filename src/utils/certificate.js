@@ -48,5 +48,6 @@ export function downloadCertificate(donation, donorName) {
   </div>
 </div></body></html>`;
 
-    FileSaver.saveAs(new Blob([html], { type: 'text/html;charset=utf-8' }), `blood-donation-certificate-${encodeURIComponent(number)}.html`);
+    const save = FileSaver?.saveAs || FileSaver;
+    save(new Blob([html], { type: 'text/html;charset=utf-8' }), `blood-donation-certificate-${encodeURIComponent(number)}.html`);
 }

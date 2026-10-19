@@ -9,6 +9,7 @@ import { NotificationsProvider, useNotifications } from '../notifications.jsx';
 import Icon from './Icon.jsx';
 import Logo from './Logo.jsx';
 import NotificationBell from './NotificationBell.jsx';
+import { ErrorBoundary } from './ui.jsx';
 
 // Every page after login: a side menu on the left and the chosen page on the right.
 export default function Layout() {
@@ -102,9 +103,11 @@ function Shell() {
                 </header>
                 <main className="main">
                     {logoutError && <p className="alert alert-error" role="alert">{logoutError}</p>}
-                    <Suspense fallback={<div className="page-loading">{t('Loading…')}</div>}>
-                        <Outlet />
-                    </Suspense>
+                    <ErrorBoundary>
+                        <Suspense fallback={<div className="page-loading">{t('Loading…')}</div>}>
+                            <Outlet />
+                        </Suspense>
+                    </ErrorBoundary>
                 </main>
                 <footer className="footer">{t('Online Blood Banking System · Institute of Finance Management · 2026')}</footer>
             </div>

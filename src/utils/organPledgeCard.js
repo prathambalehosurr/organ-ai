@@ -81,5 +81,6 @@ export function downloadOrganPledgeCard(pledge, user) {
 </body>
 </html>`;
 
-    FileSaver.saveAs(new Blob([html], { type: 'text/html;charset=utf-8' }), `karnataka-organ-donor-card-${encodeURIComponent(cardId)}.html`);
+    const save = FileSaver?.saveAs || FileSaver;
+    save(new Blob([html], { type: 'text/html;charset=utf-8' }), `karnataka-organ-donor-card-${encodeURIComponent(cardId)}.html`);
 }

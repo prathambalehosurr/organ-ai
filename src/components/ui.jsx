@@ -1,3 +1,4 @@
+import { Component } from 'react';
 import { useI18n } from '../i18n.jsx';
 
 // value picks the colour; the text is the translated value unless children are given.
@@ -83,3 +84,47 @@ export function Field({ label, children, hint }) {
 export function TableWrap({ children }) {
     return <div className="table-wrap"><table>{children}</table></div>;
 }
+
+export class ErrorBoundary extends Component {
+    constructor(props) {
+        super(props);
+        this.state = { hasError: false, error: null };
+    }
+
+    static getDerivedStateFromError(error) {
+        return { hasError: true, error };
+    }
+
+    componentDidCatch(error, errorInfo) {
+        console.error('ErrorBoundary caught an error:', error, errorInfo);
+    }
+
+    render() {
+        if (this.state.hasError) {
+            return (
+                this.props.fallback || (
+                    <div className="alert alert-error" role="alert" style={{ margin: '1.5rem 0' }}>
+                        <div>
+                            <strong>Something went wrong.</strong>
+                            <p style={{ margin: '0.5rem 0' }}>
+                                {this.state.error?.message || 'An unexpected error occurred while loading this section.'}
+                            </p>
+                            <button
+                                type="button"
+                                className="btn btn-sm btn-secondary"
+                                onClick={() => {
+                                    this.setState({ hasError: false, error: null });
+                                    window.location.reload();
+                                }}
+                            >
+                                Reload page
+                            </button>
+                        </div>
+                    </div>
+                )
+            );
+        }
+        return this.props.children;
+    }
+}
+

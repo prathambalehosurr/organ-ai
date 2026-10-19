@@ -38,7 +38,7 @@ try {
     const credential = `Aa1-${randomBytes(24).toString('hex')}`;
     const registered = await api('POST', '/auth/register', { body: {
         role: 'donor', name: 'Security Browser User', email, password: credential,
-        blood_type: 'O+', date_of_birth: '1996-01-01', region: 'Dar es Salaam', phone: '0712345678',
+        blood_type: 'O+', date_of_birth: '1996-01-01', region: 'Bengaluru Urban', phone: '9876543210',
     } });
     assert.equal(registered.status, 201);
     browser = await chromium.launch({ headless: true, ...(process.platform === 'win32' ? { channel: 'chrome' } : {}) });
