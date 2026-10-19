@@ -3,6 +3,9 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
     plugins: [react()],
+    optimizeDeps: {
+        include: ['file-saver', 'html-escaper', 'jspdf', 'react', 'react-dom', 'react-router'],
+    },
     server: {
         host: '127.0.0.1',
         port: Number(process.env.OBBS_WEB_PORT) || 5173,

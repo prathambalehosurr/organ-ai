@@ -791,4 +791,10 @@ export default {
     "Internal hospital coordination registry for organ matching requests. Clinical allocation and legal authorization occur via NOTTO/SOTTO (Jeevasarthakathe) in accordance with the Transplantation of Human Organs Act (THOA).": "ಅಂಗಾಂಗ ಹೊಂದಾಣಿಕೆ ವಿನಂತಿಗಳಿಗಾಗಿ ಆಂತರಿಕ ಆಸ್ಪತ್ರೆ ಸಮನ್ವಯ ನೋಂದಣಿ. ಚಿಕಿತ್ಸಕ ಹಂಚಿಕೆ ಮತ್ತು ಕಾನೂನು ಅನುಮತಿಯು ಮಾನವ ಅಂಗಾಂಗ ಕಸಿ ಕಾಯ್ದೆ (THOA) ಪ್ರಕಾರ NOTTO/SOTTO (ಜೀವಸಾರ್ಥಕತೆ) ಮೂಲಕ ನಡೆಯುತ್ತದೆ.",
     "Organ request submitted successfully, but the list could not be refreshed. Please reload the page.": "ಅಂಗಾಂಗ ವಿನಂತಿಯನ್ನು ಯಶಸ್ವಿಯಾಗಿ ಸಲ್ಲಿಸಲಾಗಿದೆ, ಆದರೆ ಪಟ್ಟಿಯನ್ನು ನವೀಕರಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಪುಟವನ್ನು ಮರುಲೋಡ್ ಮಾಡಿ.",
     "Organs and tissues": "ಅಂಗಾಂಗಗಳು ಮತ್ತು ಅಂಗಾಂಶಗಳು",
+    "Official National Organ Pledge (NOTTO / ABDM)": "ಅಧಿಕೃತ ರಾಷ್ಟ್ರೀಯ ಅಂಗಾಂಗ ದಾನ ನೋಂದಣಿ (NOTTO / ABDM)",
+    "To register an official, statutory organ donation pledge under the Government of India, complete your registration on the National Organ and Tissue Transplant Organisation (NOTTO) portal. This link opens an external government website. Local hospital registry pledges express personal intent but do not substitute for or verify official NOTTO registration.": "ಭಾರತ ಸರ್ಕಾರದ ಅಡಿಯಲ್ಲಿ ಅಧಿಕೃತ ಶಾಸನಬದ್ಧ ಅಂಗಾಂಗ ದಾನ ಪ್ರತಿಜ್ಞೆಯನ್ನು ನೋಂದಾಯಿಸಲು, ರಾಷ್ಟ್ರೀಯ ಅಂಗಾಂಗ ಮತ್ತು ಅಂಗಾಂಶ ಕಸಿ ಸಂಸ್ಥೆ (NOTTO) ಪೋರ್ಟಲ್‌ನಲ್ಲಿ ನಿಮ್ಮ ನೋಂದಣಿಯನ್ನು ಪೂರ್ಣಗೊಳಿಸಿ. ಈ ಲಿಂಕ್ ಬಾಹ್ಯ ಸರ್ಕಾರಿ ವೆಬ್‌ಸೈಟ್ ತೆರೆಯುತ್ತದೆ. ಸ್ಥಳೀಯ ಆಸ್ಪತ್ರೆ ನೋಂದಣಿ ಪ್ರತಿಜ್ಞೆಯು ವೈಯಕ್ತಿಕ ಇಚ್ಛೆಯನ್ನು ತಿಳಿಸುತ್ತದೆ ಆದರೆ ಅಧಿಕೃತ NOTTO ನೋಂದಣಿಯನ್ನು ಬದಲಿಸುವುದಿಲ್ಲ ಅಥವಾ ಪರಿಶೀಲಿಸುವುದಿಲ್ಲ.",
+    "Register on Official NOTTO Portal": "ಅಧಿಕೃತ NOTTO ಪೋರ್ಟಲ್‌ನಲ್ಲಿ ನೋಂದಾಯಿಸಿ",
+    "Hospital Donor Intent Registry Card — Informational Only; Not a Government Certificate": "ಆಸ್ಪತ್ರೆ ದಾನಿ ಇಚ್ಛೆ ನೋಂದಣಿ ಕಾರ್ಡ್ — ಮಾಹಿತಿಗಾಗಿ ಮಾತ್ರ; ಸರ್ಕಾರಿ ಪ್ರಮಾಣಪತ್ರವಲ್ಲ",
+    "Official National Registration": "ಅಧಿಕೃತ ರಾಷ್ಟ್ರೀಯ ನೋಂದಣಿ",
+    "For official national registration, please visit the": "ಅಧಿಕೃತ ರಾಷ್ಟ್ರೀಯ ನೋಂದಣಿಗಾಗಿ, ದಯವಿಟ್ಟು ಭೇಟಿ ನೀಡಿ:"
 };

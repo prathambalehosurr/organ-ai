@@ -102,6 +102,40 @@ export default function OrganPledgeSection() {
                     {t('SOTTO / Jeevasarthakathe Karnataka Guidelines')}
                 </p>
 
+                <div
+                    style={{
+                        background: 'var(--surface-sunken, #f8f6f5)',
+                        border: '1px solid var(--border, #e5e0dc)',
+                        borderLeft: '4px solid #0284c7',
+                        borderRadius: '8px',
+                        padding: '1rem',
+                        margin: '1rem 0',
+                    }}
+                >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+                        <div style={{ flex: '1 1 320px' }}>
+                            <strong style={{ display: 'block', marginBottom: '0.25rem', color: 'var(--text-heading, #1c1917)' }}>
+                                {t('Official National Organ Pledge (NOTTO / ABDM)')}
+                            </strong>
+                            <p className="muted small" style={{ margin: 0, lineHeight: 1.45 }}>
+                                {t('To register an official, statutory organ donation pledge under the Government of India, complete your registration on the National Organ and Tissue Transplant Organisation (NOTTO) portal. This link opens an external government website. Local hospital registry pledges express personal intent but do not substitute for or verify official NOTTO registration.')}
+                            </p>
+                        </div>
+                        <div>
+                            <a
+                                href="https://notto.abdm.gov.in"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="btn btn-secondary"
+                                style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.5rem', whiteSpace: 'nowrap' }}
+                            >
+                                <span>{t('Register on Official NOTTO Portal')}</span>
+                                <span aria-hidden="true">↗</span>
+                            </a>
+                        </div>
+                    </div>
+                </div>
+
                 <Alert message={submitPledge.message} onClose={() => submitPledge.setMessage(null)} />
                 <Alert message={revokePledge.message} onClose={() => revokePledge.setMessage(null)} />
 
@@ -118,11 +152,11 @@ export default function OrganPledgeSection() {
                         >
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
                                 <div>
-                                    <span style={{ fontSize: '0.8rem', color: '#fde047', fontWeight: 'bold', textTransform: 'uppercase' }}>
-                                        Karnataka Voluntary Registry · Jeevasarthakathe Aligned
+                                    <span style={{ fontSize: '0.75rem', color: '#fde047', fontWeight: 'bold', textTransform: 'uppercase', letterSpacing: '0.3px', display: 'block', lineHeight: 1.3 }}>
+                                        {t('Hospital Donor Intent Registry Card — Informational Only; Not a Government Certificate')}
                                     </span>
                                     <h2 style={{ margin: '0.2rem 0', color: '#fff', fontSize: '1.4rem' }}>{t('Voluntary Organ Donor Pledge Card')}</h2>
-                                    <p style={{ margin: 0, opacity: 0.9, fontSize: '0.85rem' }}>ಕರ್ನಾಟಕ ಸ್ವಯಂಪ್ರೇರಿತ ಅಂಗಾಂಗ ದಾನ ಪ್ರತಿಜ್ಞಾ ಕಾರ್ಡ್</p>
+                                    <p style={{ margin: 0, opacity: 0.9, fontSize: '0.85rem' }}>{t('Karnataka Voluntary Organ & Tissue Donor Registry')}</p>
                                 </div>
                                 <Badge value="approved">{user.blood_type || t('Pledged')}</Badge>
                             </div>
@@ -148,10 +182,23 @@ export default function OrganPledgeSection() {
                                         .join(', ')}
                                 </strong>
                             </div>
+
+                            <div style={{ borderTop: '1px solid rgba(255,255,255,0.15)', paddingTop: '0.5rem', marginTop: '0.5rem', fontSize: '0.8rem', opacity: 0.9 }}>
+                                <span>{t('Official National Registration')}: </span>
+                                <a
+                                    href="https://notto.abdm.gov.in"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    style={{ color: '#fef08a', textDecoration: 'underline' }}
+                                >
+                                    https://notto.abdm.gov.in
+                                </a>
+                            </div>
                         </div>
 
                         <p className="muted small" style={{ margin: '0.25rem 0', lineHeight: 1.4 }}>
-                            {t('Disclaimer: This voluntary pledge card reflects personal donation intent in alignment with Jeevasarthakathe guidelines. It is not an official government-issued ID or statutory NOTTO registration. Legal consent must be reaffirmed by legal next of kin.')}
+                            {t('Disclaimer: This voluntary pledge card reflects personal donation intent in alignment with Jeevasarthakathe guidelines. It is not an official government-issued ID or statutory NOTTO registration. Legal consent must be reaffirmed by legal next of kin.')}{' '}
+                            {t('For official national registration, please visit the')} <a href="https://notto.abdm.gov.in" target="_blank" rel="noopener noreferrer">https://notto.abdm.gov.in</a>.
                         </p>
 
                         <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>

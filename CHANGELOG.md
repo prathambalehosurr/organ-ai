@@ -15,10 +15,12 @@
   - Manager Organ Registry dashboard for authorized healthcare coordination.
   - Fixed false error on organ request submission: registered missing audit actions (`organ.requested`, `organ.pledged`, `organ.revoked`, `organ.status_changed`) and categories in `server/utils/audit.js`.
   - Enhanced frontend submission flow in `src/components/OrganRequestSection.jsx` and `src/hooks.js` to cleanly differentiate submission success from list refresh failures.
-  - Fixed phone input `[object Object]` bug across all forms by sanitizing `PhoneInput` props and state setters to strings.
+  - Added official NOTTO call-to-action in `src/components/OrganPledgeSection.jsx` linking securely to `https://notto.abdm.gov.in` for statutory national registration.
+  - Clarified donor card in `src/utils/organPledgeCard.js` to prominently state: "Hospital Donor Intent Registry Card — Informational Only; Not a Government Certificate", while displaying the official NOTTO registry URL.
+  - Added bilingual English and Kannada localization for all NOTTO notices and card clarity banners.
 - Non-destructive Database Migrations: safe `users.language` migration supporting `kn` and remapping legacy `sw` preferences to `en`.
 
-Validation: 52 unit, translation, and regression tests passed; frontend lint passed with 0 warnings and 0 errors across 113 files; production Vite build passed. All existing user data and organ request records preserved.
+Validation: 52 unit, translation, security, and compliance tests passed; frontend lint passed with 0 warnings and 0 errors across 113 files; production Vite build passed. All existing user data and database records preserved.
 
 ## 2026-10-10 — Security Recommendations and Snyk Findings
 

@@ -85,18 +85,34 @@ test('Organ Security: Role-based access control rules for organ requests and ple
     assert.equal(canSubmitRequest('admin'), true);
 });
 
-test('Organ Compliance: Disclaimers prevent misrepresentation of official government status', async () => {
+test('Organ Compliance: Disclaimers prevent misrepresentation of official government status and provide NOTTO portal integration', async () => {
     const cardCode = await readFile(new URL('../../src/utils/organPledgeCard.js', import.meta.url), 'utf8');
     const pledgeUi = await readFile(new URL('../../src/components/OrganPledgeSection.jsx', import.meta.url), 'utf8');
     const requestUi = await readFile(new URL('../../src/components/OrganRequestSection.jsx', import.meta.url), 'utf8');
 
-    // Verify statutory disclaimers are present
+    // 1. Verify statutory disclaimers are present
     assert.ok(cardCode.includes('THOTA 1994'), 'Donor card must cite THOTA 1994 principles');
     assert.ok(cardCode.includes('Not a statutory government certificate'), 'Donor card must state it is not an official government certificate');
     assert.ok(pledgeUi.includes('Disclaimer: This voluntary pledge card reflects personal donation intent'), 'Pledge section must include voluntary intent disclaimer');
     assert.ok(requestUi.includes('Internal hospital coordination registry'), 'Request section must specify internal coordination nature');
 
-    // Verify no false claims of government identity issuance
+    // 2. Verify donor card clarity: states Informational Only; Not a Government Certificate
+    assert.ok(
+        cardCode.includes('Hospital Donor Intent Registry Card — Informational Only; Not a Government Certificate'),
+        'Donor card must prominently state Hospital Donor Intent Registry Card — Informational Only; Not a Government Certificate'
+    );
+    assert.ok(cardCode.includes('https://notto.abdm.gov.in'), 'Donor card must include official NOTTO portal URL');
+
+    // 3. Verify NOTTO call to action in OrganPledgeSection
+    assert.ok(pledgeUi.includes('https://notto.abdm.gov.in'), 'Pledge UI must link to official NOTTO portal');
+    assert.ok(pledgeUi.includes('target="_blank"'), 'NOTTO link must open in a new tab');
+    assert.ok(pledgeUi.includes('rel="noopener noreferrer"'), 'NOTTO link must use secure rel attributes');
+    assert.ok(
+        pledgeUi.includes('do not substitute for or verify official NOTTO registration'),
+        'Pledge UI must clarify that local pledges do not verify or replace official NOTTO registration'
+    );
+
+    // 4. Verify no false claims of government identity issuance
     assert.ok(!cardCode.includes('<p class="gov-title">Government of Karnataka · Jeevasarthakathe</p>'), 'Card header must not impersonate official government agency');
 });
 
