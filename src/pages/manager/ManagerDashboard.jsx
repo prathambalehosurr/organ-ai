@@ -11,6 +11,7 @@ import AuditLog from './AuditLog.jsx';
 import ManagerStock from './ManagerStock.jsx';
 import Statistics from './Statistics.jsx';
 import OrganRegistryAdmin from '../../components/OrganRegistryAdmin.jsx';
+import OrganMatching from '../../components/OrganMatching.jsx';
 
 export default function ManagerDashboard() {
     const { t } = useI18n();
@@ -36,6 +37,7 @@ export default function ManagerDashboard() {
             {tab === 'stock' && <ManagerStock />}
             {tab === 'approvals' && <Approvals state={pendingBanks} onChange={reloadAll} />}
             {tab === 'organs' && <OrganRegistryAdmin />}
+            {tab === 'organ-matching' && <OrganMatching />}
             {tab === 'users' && <Users onChange={reloadAll} />}
             {tab === 'activity' && <Activity />}
             {tab === 'reports' && <Reports />}

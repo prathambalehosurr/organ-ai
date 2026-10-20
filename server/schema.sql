@@ -326,5 +326,116 @@ CREATE TABLE IF NOT EXISTS organ_requests (
     KEY idx_organ_requests_organ (organ_type, blood_type)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
 
+-- Transplant centres are linked to existing blood-bank accounts; these records never come from pledges.
+CREATE TABLE IF NOT EXISTS organ_transplant_centres (
+    id                         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    user_id                    INT UNSIGNED NOT NULL,
+    latitude                   DECIMAL(10,7) NULL,
+    longitude                  DECIMAL(10,7) NULL,
+    requested_services         JSON NOT NULL,
+    organ_services             JSON NOT NULL,
+    is_verified                TINYINT(1) NOT NULL DEFAULT 0,
+    transplant_authorized      TINYINT(1) NOT NULL DEFAULT 0,
+    retrieval_authorized       TINYINT(1) NOT NULL DEFAULT 0,
+    verification_reference    VARCHAR(160) NULL,
+    authorization_reference   VARCHAR(160) NULL,
+    authorization_expires_on   DATE NULL,
+    verified_by                INT UNSIGNED NULL,
+    verified_at                DATETIME NULL,
+    created_at                 TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at                 TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_organ_transplant_centres_user (user_id),
+    KEY idx_organ_transplant_centres_verified (is_verified, transplant_authorized),
+    CONSTRAINT fk_organ_transplant_centres_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+    CONSTRAINT fk_organ_transplant_centres_verifier FOREIGN KEY (verified_by) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+-- A retrieval event is recorded by authorized staff and contains no donor identity.
+CREATE TABLE IF NOT EXISTS organ_retrieval_events (
+    id                  INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    centre_id           INT UNSIGNED NULL,
+    organ_type          ENUM('corneas', 'kidneys', 'liver', 'heart', 'lungs', 'pancreas', 'tissues') NOT NULL,
+    event_reference     VARCHAR(160) NOT NULL,
+    is_active           TINYINT(1) NOT NULL DEFAULT 1,
+    created_by          INT UNSIGNED NULL,
+    created_at          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_organ_retrieval_events_active (is_active, organ_type),
+    CONSTRAINT fk_organ_retrieval_events_centre FOREIGN KEY (centre_id) REFERENCES organ_transplant_centres (id) ON DELETE SET NULL,
+    CONSTRAINT fk_organ_retrieval_events_creator FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS organ_matching_rule_sets (
+    rule_version       VARCHAR(40) PRIMARY KEY,
+    source_reference   VARCHAR(500) NOT NULL,
+    definition         JSON NOT NULL,
+    approval_status    ENUM('disabled', 'pending', 'approved', 'retired') NOT NULL DEFAULT 'disabled',
+    effective_date     DATE NULL,
+    change_history     JSON NOT NULL,
+    created_at         TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS organ_matching_evaluations (
+    id                  INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    request_id          INT UNSIGNED NULL,
+    event_id            INT UNSIGNED NOT NULL,
+    evaluator_id        INT UNSIGNED NULL,
+    rule_version        VARCHAR(40) NOT NULL,
+    result              JSON NOT NULL,
+    created_at          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_organ_matching_evaluations_request (request_id, created_at),
+    CONSTRAINT fk_organ_matching_evaluations_request FOREIGN KEY (request_id) REFERENCES organ_requests (id) ON DELETE SET NULL,
+    CONSTRAINT fk_organ_matching_evaluations_event FOREIGN KEY (event_id) REFERENCES organ_retrieval_events (id),
+    CONSTRAINT fk_organ_matching_evaluations_user FOREIGN KEY (evaluator_id) REFERENCES users (id) ON DELETE SET NULL,
+    CONSTRAINT fk_organ_matching_evaluations_rule FOREIGN KEY (rule_version) REFERENCES organ_matching_rule_sets (rule_version)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS organ_matching_decisions (
+    id                  INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    evaluation_id       INT UNSIGNED NOT NULL,
+    centre_id           INT UNSIGNED NULL,
+    reviewer_id         INT UNSIGNED NULL,
+    decision            ENUM('accept_for_review', 'reject_for_review', 'request_information') NOT NULL,
+    reason              VARCHAR(500) NOT NULL,
+    created_at          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_organ_matching_decisions_evaluation (evaluation_id, created_at),
+    CONSTRAINT fk_organ_matching_decisions_evaluation FOREIGN KEY (evaluation_id) REFERENCES organ_matching_evaluations (id),
+    CONSTRAINT fk_organ_matching_decisions_centre FOREIGN KEY (centre_id) REFERENCES organ_transplant_centres (id) ON DELETE SET NULL,
+    CONSTRAINT fk_organ_matching_decisions_reviewer FOREIGN KEY (reviewer_id) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS organ_route_cache (
+    origin_centre_id      INT UNSIGNED NOT NULL,
+    destination_centre_id INT UNSIGNED NOT NULL,
+    provider              VARCHAR(40) NOT NULL,
+    distance_meters       INT UNSIGNED NOT NULL,
+    duration_seconds      INT UNSIGNED NOT NULL,
+    geometry              JSON NULL,
+    calculated_at         DATETIME NOT NULL,
+    PRIMARY KEY (origin_centre_id, destination_centre_id, provider),
+    CONSTRAINT fk_organ_route_cache_origin FOREIGN KEY (origin_centre_id) REFERENCES organ_transplant_centres (id) ON DELETE CASCADE,
+    CONSTRAINT fk_organ_route_cache_destination FOREIGN KEY (destination_centre_id) REFERENCES organ_transplant_centres (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+-- Authorized organ transports tracking road routing, transit milestones and status history
+CREATE TABLE IF NOT EXISTS organ_transports (
+    id                    INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    request_id            INT UNSIGNED NOT NULL,
+    origin_centre_id      INT UNSIGNED NOT NULL,
+    destination_centre_id INT UNSIGNED NOT NULL,
+    authorized_by         INT UNSIGNED NOT NULL,
+    authorized_at         DATETIME NOT NULL,
+    status                ENUM('authorized', 'in_transit', 'delivered', 'cancelled') NOT NULL DEFAULT 'authorized',
+    status_history        JSON NOT NULL,
+    notes                 VARCHAR(500) NULL,
+    created_at            TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at            TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    KEY idx_organ_transports_request (request_id),
+    KEY idx_organ_transports_status (status),
+    CONSTRAINT fk_organ_transports_request FOREIGN KEY (request_id) REFERENCES organ_requests (id) ON DELETE CASCADE,
+    CONSTRAINT fk_organ_transports_origin FOREIGN KEY (origin_centre_id) REFERENCES organ_transplant_centres (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_organ_transports_dest FOREIGN KEY (destination_centre_id) REFERENCES organ_transplant_centres (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_organ_transports_authorizer FOREIGN KEY (authorized_by) REFERENCES users (id) ON DELETE RESTRICT
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
 SET FOREIGN_KEY_CHECKS = 1;
 

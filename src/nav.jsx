@@ -29,6 +29,7 @@ export const SECTIONS = {
         { id: 'appeals', label: 'Donor appeals', icon: 'megaphone' },
         { id: 'campaigns', label: 'Campaigns', icon: 'flag' },
         { id: 'transactions', label: 'Transactions', icon: 'receipt' },
+        { id: 'organ-matching', label: 'Organ logistics review', icon: 'heart' },
     ],
     admin: [
         { id: 'overview', label: 'Overview', icon: 'home' },
@@ -36,6 +37,7 @@ export const SECTIONS = {
         { id: 'stock', label: 'Blood stock', icon: 'box' },
         { id: 'approvals', label: 'Bank approvals', icon: 'check' },
         { id: 'organs', label: 'Organ registry', icon: 'heart' },
+        { id: 'organ-matching', label: 'Organ logistics review', icon: 'heart' },
         { id: 'users', label: 'Users', icon: 'users' },
         { id: 'activity', label: 'Activity', icon: 'activity' },
         { id: 'reports', label: 'Reports', icon: 'file' },

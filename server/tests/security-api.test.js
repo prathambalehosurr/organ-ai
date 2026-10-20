@@ -13,7 +13,7 @@ const userEmail = `security-${randomBytes(8).toString('hex')}@test.local`;
 const original = 'Aa1' + randomBytes(35).toString('hex').slice(0, 69);
 const client = apiClient(() => base, { browser: true });
 const manager = apiClient(() => base);
-let userId, token, adminToken;
+let userId, token, adminToken, matchingCentreId, matchingEventId, matchingRequestId, matchingEvaluationId;
 
 before(async () => {
     const registration = await client('POST', '/auth/register', { body: { role: 'recipient', name: 'Security User', email: userEmail, password: original } });
@@ -26,7 +26,16 @@ before(async () => {
     assert.match(login.headers.get('set-cookie'), /SameSite=Lax/);
     adminToken = (await manager('POST', '/auth/login', { body: { email: process.env.ADMIN_EMAIL, password: process.env.ADMIN_PASSWORD } })).data.token;
 });
-after(async () => { try { await query('DELETE FROM users WHERE id=?', [userId]); } finally { await pool.end(); } });
+after(async () => {
+    try {
+        if (matchingEvaluationId) await query('DELETE FROM organ_matching_decisions WHERE evaluation_id=?', [matchingEvaluationId]);
+        if (matchingEvaluationId) await query('DELETE FROM organ_matching_evaluations WHERE id=?', [matchingEvaluationId]);
+        if (matchingRequestId) await query('DELETE FROM organ_requests WHERE id=?', [matchingRequestId]);
+        if (matchingEventId) await query('DELETE FROM organ_retrieval_events WHERE id=?', [matchingEventId]);
+        if (matchingCentreId) await query('DELETE FROM organ_transplant_centres WHERE id=?', [matchingCentreId]);
+        await query('DELETE FROM users WHERE id=?', [userId]);
+    } finally { await pool.end(); }
+});
 
 test('Cookie sessions reload and private replies carry no-store and security headers', async () => {
     const me = await client('GET', '/auth/me');
@@ -35,6 +44,52 @@ test('Cookie sessions reload and private replies carry no-store and security hea
     assert.equal(me.data.user.session_version, undefined);
     assert.equal(me.headers.get('cache-control'), 'no-store');
     assert.equal(me.headers.get('x-content-type-options'), 'nosniff');
+});
+
+test('Organ matching details and review decisions are staff-only and never change request workflow', async () => {
+    for (const [method, path, body] of [
+        ['GET', '/organs/matching/centres'],
+        ['GET', '/organs/matching/evaluations'],
+        ['POST', '/organs/matching/evaluations/1/decisions', { centre_id: 1, decision: 'accept_for_review', reason: 'fictional test' }],
+    ]) assert.equal((await client(method, path, { body })).status, 403);
+
+    assert.equal((await manager('GET', '/organs/matching/centres', { token: adminToken })).status, 200);
+    const [admin] = await query("SELECT id FROM users WHERE role='admin' LIMIT 1");
+    const [centre] = await query(
+        `INSERT INTO organ_transplant_centres (user_id, latitude, longitude, requested_services, organ_services, is_verified,
+         transplant_authorized, retrieval_authorized, verification_reference, authorization_reference, authorization_expires_on, verified_by, verified_at)
+         VALUES (?, 12.9, 77.6, JSON_ARRAY('kidneys'), JSON_ARRAY('kidneys'), 1, 1, 1, 'fictional verification', 'fictional authorization', DATE_ADD(CURRENT_DATE(), INTERVAL 30 DAY), ?, UTC_TIMESTAMP())`,
+        [admin.id, admin.id]);
+    matchingCentreId = centre.insertId;
+    const [request] = await query(
+        `INSERT INTO organ_requests (recipient_id, hospital, district, organ_type, blood_type, urgency, patient_name, doctor_name, doctor_phone, status)
+         VALUES (?, 'Fictional Referral Hospital', 'Mysuru', 'kidneys', 'O+', 'normal', 'Fictional Recipient', 'Fictional Clinician', '+919876543210', 'pending')`, [userId]);
+    matchingRequestId = request.insertId;
+    const [event] = await query(
+        "INSERT INTO organ_retrieval_events (centre_id, organ_type, event_reference, created_by) VALUES (?, 'kidneys', 'fictional-event', ?)",
+        [matchingCentreId, admin.id]);
+    matchingEventId = event.insertId;
+    await query("INSERT IGNORE INTO organ_matching_rule_sets (rule_version, source_reference, definition, approval_status, change_history) VALUES ('prototype-disabled-v1', 'test fixture', JSON_OBJECT('clinicalRules', JSON_ARRAY()), 'disabled', JSON_ARRAY('test'))");
+    const evaluated = await manager('POST', `/organs/matching/requests/${matchingRequestId}/evaluate`, {
+        token: adminToken, body: { event_id: matchingEventId },
+    });
+    assert.equal(evaluated.status, 201);
+    matchingEvaluationId = evaluated.data.evaluation_id;
+    assert.equal(evaluated.data.result.routing_pending[0].route.status, 'unavailable');
+    assert.equal(evaluated.data.result.routing_pending[0].route.duration_seconds, undefined);
+    assert.equal(evaluated.data.result.routing_pending[0].clinical_status, 'UNVERIFIED');
+    const [unchangedAfterEvaluation] = await query('SELECT status FROM organ_requests WHERE id=?', [matchingRequestId]);
+    assert.equal(unchangedAfterEvaluation.status, 'pending');
+
+    const decision = await manager('POST', `/organs/matching/evaluations/${matchingEvaluationId}/decisions`, {
+        token: adminToken, body: { centre_id: matchingCentreId, decision: 'accept_for_review', reason: 'Fictional logistics review only' },
+    });
+    assert.equal(decision.status, 201);
+    assert.equal((await client('GET', `/organs/matching/evaluations/${matchingEvaluationId}`)).status, 403);
+    const [savedDecision] = await query('SELECT decision FROM organ_matching_decisions WHERE evaluation_id=?', [matchingEvaluationId]);
+    const [unchangedRequest] = await query('SELECT status FROM organ_requests WHERE id=?', [matchingRequestId]);
+    assert.equal(savedDecision.decision, 'accept_for_review');
+    assert.equal(unchangedRequest.status, 'pending');
 });
 
 test('Missing/forged CSRF tokens and simple cross-site forms cannot change a browser session', async () => {

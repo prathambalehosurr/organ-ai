@@ -4,10 +4,12 @@ import { Alert, Badge, Card, Empty, Field, Loading, TableWrap } from './ui.jsx';
 import { formatDate } from '../constants.js';
 import { useAction, useApi } from '../hooks.js';
 import { useI18n } from '../i18n.jsx';
+import OrganTransportSection from './OrganTransportSection.jsx';
 
 export default function OrganRegistryAdmin() {
     const { t } = useI18n();
     const [subTab, setSubTab] = useState('pledges');
+    const [selectedTransportReqId, setSelectedTransportReqId] = useState(null);
 
     const pledgesApi = useApi('/organs/pledges');
     const requestsApi = useApi('/organs/requests');
@@ -51,6 +53,13 @@ export default function OrganRegistryAdmin() {
                     onClick={() => setSubTab('requests')}
                 >
                     {t('Hospital Match Requests')} ({requests.length})
+                </button>
+                <button
+                    type="button"
+                    className={`btn btn-sm ${subTab === 'transports' ? 'btn-primary' : 'btn-ghost'}`}
+                    onClick={() => setSubTab('transports')}
+                >
+                    {t('Organ Transports & Routing')}
                 </button>
             </div>
 
@@ -112,7 +121,7 @@ export default function OrganRegistryAdmin() {
                         </TableWrap>
                     )}
                 </Card>
-            ) : (
+            ) : subTab === 'requests' ? (
                 <Card title={t('Hospital Organ Match Requests')}>
                     {selectedReq && (
                         <div style={{ background: 'var(--surface-sunken, #f8f6f5)', padding: '1rem', borderRadius: '8px', marginBottom: '1.5rem', border: '1px solid var(--border, #e5e0dc)' }}>
@@ -195,17 +204,31 @@ export default function OrganRegistryAdmin() {
                                                 </Badge>
                                             </td>
                                             <td>
-                                                <button
-                                                    type="button"
-                                                    className="btn btn-xs btn-secondary"
-                                                    onClick={() => {
-                                                        setSelectedReq(r);
-                                                        setNewStatus(r.status);
-                                                        setRejectionReason(r.rejection_reason || '');
-                                                    }}
-                                                >
-                                                    {t('Update')}
-                                                </button>
+                                                <div style={{ display: 'flex', gap: '0.35rem' }}>
+                                                    <button
+                                                        type="button"
+                                                        className="btn btn-xs btn-secondary"
+                                                        onClick={() => {
+                                                            setSelectedReq(r);
+                                                            setNewStatus(r.status);
+                                                            setRejectionReason(r.rejection_reason || '');
+                                                        }}
+                                                    >
+                                                        {t('Update')}
+                                                    </button>
+                                                    {['approved', 'matched'].includes(r.status) && (
+                                                        <button
+                                                            type="button"
+                                                            className="btn btn-xs btn-primary"
+                                                            onClick={() => {
+                                                                setSelectedTransportReqId(r.id);
+                                                                setSubTab('transports');
+                                                            }}
+                                                        >
+                                                            {t('Transport')}
+                                                        </button>
+                                                    )}
+                                                </div>
                                             </td>
                                         </tr>
                                     ))}
@@ -214,6 +237,11 @@ export default function OrganRegistryAdmin() {
                         </TableWrap>
                     )}
                 </Card>
+            ) : (
+                <OrganTransportSection
+                    initialRequestId={selectedTransportReqId}
+                    onTransportUpdated={() => { requestsApi.reload(); }}
+                />
             )}
         </div>
     );

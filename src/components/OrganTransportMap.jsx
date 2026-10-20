@@ -1,0 +1,221 @@
+import { useEffect, useRef } from 'react';
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+import { formatDateTime } from '../constants.js';
+import { useI18n } from '../i18n.jsx';
+
+function createCustomPin(color, label) {
+    return L.divIcon({
+        className: 'custom-map-pin',
+        html: `<div style="background-color: ${color}; color: #fff; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: bold; border: 2px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,0.35);">${label}</div>`,
+        iconSize: [28, 28],
+        iconAnchor: [14, 14],
+        popupAnchor: [0, -14],
+    });
+}
+
+export default function OrganTransportMap({
+    origin,
+    destination,
+    route,
+    straightLineMeters,
+    externalMapUrl,
+}) {
+    const { t } = useI18n();
+    const mapContainerRef = useRef(null);
+    const mapInstanceRef = useRef(null);
+
+    const isAvailable = route?.status === 'available' && Number.isFinite(route?.distance_meters) && Number.isFinite(route?.duration_seconds);
+    const distanceKm = isAvailable ? (route.distance_meters / 1000).toFixed(1) : null;
+    const durationMin = isAvailable ? Math.ceil(route.duration_seconds / 60) : null;
+    const straightLineKm = Number.isFinite(straightLineMeters) ? (straightLineMeters / 1000).toFixed(1) : null;
+
+    useEffect(() => {
+        if (!mapContainerRef.current) return;
+
+        // Cleanup existing map instance
+        if (mapInstanceRef.current) {
+            mapInstanceRef.current.remove();
+            mapInstanceRef.current = null;
+        }
+
+        const validOrigin = origin && Number.isFinite(origin.latitude) && Number.isFinite(origin.longitude);
+        const validDest = destination && Number.isFinite(destination.latitude) && Number.isFinite(destination.longitude);
+
+        if (!validOrigin && !validDest) return;
+
+        const defaultCenter = validOrigin
+            ? [origin.latitude, origin.longitude]
+            : [destination.latitude, destination.longitude];
+
+        const map = L.map(mapContainerRef.current, {
+            center: defaultCenter,
+            zoom: 11,
+            zoomControl: true,
+        });
+        mapInstanceRef.current = map;
+
+        // Geoapify & OpenStreetMap attribution
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>',
+        }).addTo(map);
+
+        const markers = [];
+
+        if (validOrigin) {
+            const originMarker = L.marker([origin.latitude, origin.longitude], {
+                icon: createCustomPin('#16a34a', 'A'),
+                title: origin.name || t('Origin Hospital'),
+            }).addTo(map);
+            originMarker.bindPopup(`<strong>${t('Origin (Retrieval Hospital)')}</strong><br/>${origin.name || ''}<br/><small>${origin.latitude.toFixed(5)}, ${origin.longitude.toFixed(5)}</small>`);
+            markers.push(originMarker);
+        }
+
+        if (validDest) {
+            const destMarker = L.marker([destination.latitude, destination.longitude], {
+                icon: createCustomPin('#dc2626', 'B'),
+                title: destination.name || t('Destination Hospital'),
+            }).addTo(map);
+            destMarker.bindPopup(`<strong>${t('Destination (Transplant Hospital)')}</strong><br/>${destination.name || ''}<br/><small>${destination.latitude.toFixed(5)}, ${destination.longitude.toFixed(5)}</small>`);
+            markers.push(destMarker);
+        }
+
+        // Render road route geometry if available from Geoapify
+        if (isAvailable && route.geometry) {
+            try {
+                const geoJsonLayer = L.geoJSON(route.geometry, {
+                    style: {
+                        color: '#0284c7',
+                        weight: 5,
+                        opacity: 0.85,
+                        lineJoin: 'round',
+                        lineCap: 'round',
+                    },
+                }).addTo(map);
+                map.fitBounds(geoJsonLayer.getBounds(), { padding: [35, 35] });
+            } catch {
+                if (markers.length > 0) {
+                    const group = L.featureGroup(markers);
+                    map.fitBounds(group.getBounds(), { padding: [40, 40] });
+                }
+            }
+        } else if (validOrigin && validDest) {
+            // Safe fallback line: draw dashed straight line, clearly annotated
+            const straightLine = L.polyline(
+                [[origin.latitude, origin.longitude], [destination.latitude, destination.longitude]],
+                {
+                    color: '#94a3b8',
+                    weight: 2,
+                    dashArray: '6, 8',
+                    opacity: 0.7,
+                }
+            ).addTo(map);
+            straightLine.bindPopup(t('Approximate straight-line indication only; road geometry unavailable.'));
+            map.fitBounds(straightLine.getBounds(), { padding: [40, 40] });
+        }
+
+        return () => {
+            if (mapInstanceRef.current) {
+                mapInstanceRef.current.remove();
+                mapInstanceRef.current = null;
+            }
+        };
+    }, [origin, destination, route, isAvailable, t]);
+
+    return (
+        <div className="stack" style={{ gap: '0.85rem' }}>
+            {/* Map Container */}
+            <div
+                ref={mapContainerRef}
+                style={{
+                    height: '380px',
+                    width: '100%',
+                    borderRadius: '8px',
+                    border: '1px solid var(--border, #e5e0dc)',
+                    background: '#f1f5f9',
+                    zIndex: 0,
+                }}
+            />
+
+            {/* Road Routing Status & Metrics */}
+            {isAvailable ? (
+                <div style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+                    gap: '0.75rem',
+                    background: 'var(--surface-sunken, #f8f6f5)',
+                    padding: '0.9rem',
+                    borderRadius: '8px',
+                    border: '1px solid var(--border, #e5e0dc)',
+                }}>
+                    <div>
+                        <div className="muted small">{t('Road Distance')}</div>
+                        <div style={{ fontSize: '1.2rem', fontWeight: 600 }}>{distanceKm} km {t('road')}</div>
+                    </div>
+                    <div>
+                        <div className="muted small">{t('Estimated Road Duration')}</div>
+                        <div style={{ fontSize: '1.2rem', fontWeight: 600 }}>{durationMin} min {t('estimated')}</div>
+                    </div>
+                    <div>
+                        <div className="muted small">{t('Routing Provider')}</div>
+                        <div style={{ fontSize: '1rem', fontWeight: 500 }}>
+                            {route.provider || 'Geoapify'}
+                        </div>
+                    </div>
+                    <div>
+                        <div className="muted small">{t('Calculated At')}</div>
+                        <div style={{ fontSize: '0.85rem' }}>
+                            {route.calculated_at ? formatDateTime(route.calculated_at) : '–'}
+                        </div>
+                    </div>
+                </div>
+            ) : (
+                <div style={{
+                    padding: '0.9rem 1.1rem',
+                    borderRadius: '8px',
+                    border: '1px solid #fcd34d',
+                    backgroundColor: '#fffbeb',
+                    color: '#92400e',
+                }}>
+                    <strong style={{ display: 'block', marginBottom: '0.25rem' }}>
+                        {t('Road routing unavailable')}
+                    </strong>
+                    <div style={{ fontSize: '0.9rem', lineHeight: 1.4 }}>
+                        {t('Geoapify road routing could not be calculated. No road ETA or road distance is displayed.')}
+                    </div>
+                    {straightLineKm && (
+                        <div style={{ marginTop: '0.4rem', fontSize: '0.85rem', fontWeight: 500 }}>
+                            {t('Approximate straight-line distance: {km} km (approximate straight-line only; not a road route; no road ETA available).', { km: straightLineKm })}
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {/* Travel time disclaimers & external map navigation */}
+            <div style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '0.75rem',
+                fontSize: '0.85rem',
+            }}>
+                <div className="muted" style={{ maxWidth: '640px' }}>
+                    {t('Travel times are road routing estimates from Geoapify; they do not represent guaranteed transit times, emergency sirens, or live traffic conditions.')}
+                </div>
+                {externalMapUrl && (
+                    <a
+                        href={externalMapUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn btn-sm btn-secondary"
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+                    >
+                        <span>{t('Open route in external map')}</span> &rarr;
+                    </a>
+                )}
+            </div>
+        </div>
+    );
+}

@@ -31,6 +31,7 @@ export const config = {
     },
     // A reset link works once, for this many minutes.
     passwordResetMinutes: 30,
+    geoapifyApiKey: process.env.GEOAPIFY_API_KEY || '',
 };
 
 /*

@@ -34,7 +34,7 @@ test('Organ Security: parseId strictly validates route parameters against NaN an
 test('Organ Security: Schema definition statements for organ tables extract cleanly for migrations', async () => {
     const schema = await readFile(new URL('../schema.sql', import.meta.url), 'utf8');
 
-    for (const table of ['organ_pledges', 'organ_requests']) {
+    for (const table of ['organ_pledges', 'organ_requests', 'organ_transplant_centres', 'organ_retrieval_events', 'organ_matching_rule_sets', 'organ_matching_evaluations', 'organ_matching_decisions', 'organ_route_cache']) {
         const match = new RegExp(`CREATE TABLE IF NOT EXISTS ${table} \\([\\s\\S]*?\\) ENGINE[^;]*;`).exec(schema);
         assert.ok(match, `schema.sql must have a valid CREATE TABLE statement matching migrate.js regex for ${table}`);
         assert.ok(match[0].includes('ENGINE = InnoDB'), `${table} must specify InnoDB engine`);

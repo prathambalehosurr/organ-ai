@@ -7,7 +7,7 @@ import { pool, query } from '../db.js';
 import { expiryDate, today } from '../utils/rules.js';
 
 // Tables added after the first release; their CREATE TABLE statements are read from schema.sql.
-const TABLES = ['deferrals', 'donor_appeals', 'appeal_recipients', 'blood_units', 'audit_log', 'password_resets', 'campaigns', 'organ_pledges', 'organ_requests'];
+const TABLES = ['deferrals', 'donor_appeals', 'appeal_recipients', 'blood_units', 'audit_log', 'password_resets', 'campaigns', 'organ_pledges', 'organ_requests', 'organ_transplant_centres', 'organ_retrieval_events', 'organ_matching_rule_sets', 'organ_matching_evaluations', 'organ_matching_decisions', 'organ_route_cache', 'organ_transports'];
 
 /*
  * When bag tracking starts, each counted unit becomes a bag. Donations at the same bank and group
@@ -91,6 +91,7 @@ const COLUMNS = [
     { table: 'notifications', column: 'email_status', definition: "ENUM('pending', 'sent', 'failed') NULL AFTER sent_at" },
     { table: 'notifications', column: 'email_attempts', definition: 'TINYINT UNSIGNED NOT NULL DEFAULT 0 AFTER email_status' },
     { table: 'notifications', column: 'emailed_at', definition: 'DATETIME NULL AFTER email_attempts' },
+    { table: 'organ_route_cache', column: 'geometry', definition: 'JSON NULL AFTER duration_seconds' },
 ];
 
 // Indexes added after the first release: [table, index name, columns].
@@ -171,6 +172,13 @@ export async function migrate() {
             }
         }
     }
+    await query(
+        `INSERT IGNORE INTO organ_matching_rule_sets (rule_version, source_reference, definition, approval_status, effective_date, change_history)
+         VALUES (?, ?, ?, 'disabled', NULL, ?)`,
+        ['prototype-disabled-v1', 'NOTTO kidney policy (current applicability unverified); see docs/organ-matching-evidence.md',
+            JSON.stringify({ centreChecks: ['approved-account', 'verified-centre', 'current-authorization', 'organ-service', 'valid-coordinates'], clinicalRules: [], clinicalStatus: 'UNVERIFIED' }),
+            JSON.stringify(['2026-10-19: initial prototype; no clinical eligibility rules enabled'])]
+    );
     return applied;
 }
 

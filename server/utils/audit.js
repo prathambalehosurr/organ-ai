@@ -54,6 +54,14 @@ export const AUDIT_ACTIONS = {
     'organ.revoked': 'Revoked their organ donation pledge',
     'organ.requested': 'Requested organ match for {organ_type} ({urgency}) at {hospital}, {district}',
     'organ.status_changed': 'Changed organ request status from {oldStatus} to {newStatus}',
+    'organ.match_evaluated': 'Evaluated organ request {requestId} against retrieval event {eventId}',
+    'organ.match_decision': 'Recorded a hospital logistics review decision for evaluation {evaluationId}',
+    'organ.centre_profile_updated': 'Updated transplant-centre profile {centreId}',
+    'organ.centre_verified': 'Updated transplant-centre verification {centreId}',
+    'organ.retrieval_event_created': 'Recorded retrieval event {eventId} for {organType}',
+    'organ.retrieval_event_closed': 'Closed retrieval event {eventId}',
+    'organ.transport_authorized': 'Authorized organ transport for request {requestId} from {originName} to {destinationName}',
+    'organ.transport_status_changed': 'Changed organ transport status for request {requestId} to {status}',
 };
 
 // Groups for the manager's filter: each lists the action prefixes it covers.

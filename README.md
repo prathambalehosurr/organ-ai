@@ -15,6 +15,16 @@ Maintained by Pratham Balehosur
 
 See [CHANGELOG.md](CHANGELOG.md) and [docs/TRANSFORMATION_PLAN.md](docs/TRANSFORMATION_PLAN.md) for transformation details and validation.
 
+## Organ logistics decision support
+
+The hospital-only prototype compares logistics for manager-recorded retrieval events against existing organ requests. Blood-bank accounts can submit a centre profile; a manager must verify its identity, current authorization reference, expiry date, and organ services before it can enter the logistics comparison. Profiles are linked to existing accounts; local donor pledges and free-text request hospital names are never treated as verified donors, retrieval events, or transplant centres.
+
+Clinical eligibility rules are disabled. Each result remains unverified and requires authorized transplant-clinician review. A successful road route uses the Geoapify Routing API; multi-centre evaluations use the Geoapify Route Matrix API. Without a Geoapify key or when routing fails, the interface reports routing unavailable and shows no road ETA or ETA-based rank. Route queries contain hospital coordinates only. They contain no patient or donor identity.
+
+For a local setup, add `GEOAPIFY_API_KEY` to `server/.env` to enable road routing, then apply the additive schema with `cd server && npm run db:migrate`. Without a routing key, the feature remains usable but road ETA and route ranking are unavailable. Run `cd server && npm run seed:organ-logistics` to add fictional Bengaluru hospitals, an active retrieval event, and a sample kidney request; generated demo credentials are kept in the private `.local/demo-credentials.json` file. Do not use real patient data in tests or treat this feature as a NOTTO/SOTTO integration or allocation system. Evidence and rule governance are documented in [docs/organ-matching-evidence.md](docs/organ-matching-evidence.md).
+
+Manual flow: run the organ logistics seed command; sign in as the manager; select the seeded kidney request and retrieval event; run the evaluation; confirm the clinical status stays unverified and request status does not change; then record a reasoned staff review decision. To verify routing, configure a Geoapify API key; otherwise confirm the routing-unavailable state.
+
 ## Account and Data Security
 
 Browser sessions use HttpOnly cookies rather than storing bearer tokens in localStorage.

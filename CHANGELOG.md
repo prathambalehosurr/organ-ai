@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-10-20 — Geoapify Routing Demo Setup
+
+- Route requests now use only `GEOAPIFY_API_KEY`; a Google Maps key is no longer passed to Geoapify.
+- Added an idempotent `seed:organ-logistics` command for fictional Bengaluru retrieval and transplant centres, a sample request, and retrieval event. Credentials are stored in the private local demo credentials file.
+- Added Geoapify routing checks to the backend unit suite and corrected routing setup documentation and map attribution.
+
+Validation: `npm run lint`, `npm run build`, and `cd server && npm run test:unit` pass (67 tests). The local XAMPP schema migration and demo seed succeeded; 3 centres, 1 active event, and 1 request are present. Live Geoapify routing awaits the user's API key in `server/.env`.
+
+## 2026-10-19 — Organ Logistics Decision Support
+
+- Added separate transplant-centre profiles and manager-recorded retrieval events; local donor pledges and recipient requests do not establish an available organ or verified centre.
+- Added a deterministic centre gate and logistics ordering with a 15-minute Google Routes cache. Missing or failed routing has no fabricated ETA or rank.
+- Persisted evaluation snapshots, disabled rule-governance metadata, and append-only staff review decisions with audit events. Evaluations never alter organ-request workflow status.
+- Added staff-only English/Kannada decision-support UI for centre profile submission and verification, retrieval events, evaluations, and review decisions.
+- Added evidence register and setup/manual verification notes. No clinical compatibility, allocation priority, or preservation-window rules are active; all clinical results remain unverified pending specialist and authority approval.
+
+Validation: `npm run lint`, `npm run build`, and `npm run test:unit` pass (57 tests). `npm run test:api` and `npm run test:security-ui` could not start because no local MySQL server is listening on port 3306; API behavior still needs verification with the dedicated test database.
+
 ## 2026-10-19 — Karnataka Blood Bank & Organ Donation Platform Transformation
 
 - Transformed the platform to serve Karnataka, India, with full bilingual support in English and Kannada (ಕನ್ನಡ).
