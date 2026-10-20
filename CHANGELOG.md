@@ -6,7 +6,7 @@
 - Added an idempotent `seed:organ-logistics` command for fictional Bengaluru retrieval and transplant centres, a sample request, and retrieval event. Credentials are stored in the private local demo credentials file.
 - Added Geoapify routing checks to the backend unit suite and corrected routing setup documentation and map attribution.
 
-Validation: `npm run lint`, `npm run build`, and `cd server && npm run test:unit` pass (67 tests). The local XAMPP schema migration and demo seed succeeded; 3 centres, 1 active event, and 1 request are present. Live Geoapify routing awaits the user's API key in `server/.env`.
+Validation: `npm run lint`, `npm run build`, and `cd server && npm run test:unit` pass (67 tests). The local XAMPP schema migration and demo seed succeeded; 3 centres, 1 active event, and 1 request are present. Live Geoapify road routing and Route Matrix evaluations were verified with the fictional hospital coordinates.
 
 ## 2026-10-19 — Organ Logistics Decision Support
 
