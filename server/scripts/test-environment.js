@@ -25,7 +25,7 @@ export async function testEnvironment({ clientOrigin } = {}) {
         await db.query(await readFile(new URL('../schema.sql', import.meta.url), 'utf8'));
         await db.query("INSERT INTO users (role,status,name,email,password_hash,verified) VALUES ('admin','approved','Test Manager',?,?,1)",
             [adminEmail, await bcrypt.hash(adminCredential, 10)]);
-        const env = { ...process.env, NODE_ENV: 'test', DB_NAME: database, SMTP_HOST: '',
+        const env = { ...process.env, NODE_ENV: 'test', DB_NAME: database, SMTP_HOST: '', GEOAPIFY_API_KEY: '',
             JWT_SECRET: randomBytes(32).toString('hex'), ADMIN_EMAIL: adminEmail, ADMIN_PASSWORD: adminCredential,
             HOST: '127.0.0.1', PORT: '0',
             ...(clientOrigin ? { CLIENT_ORIGIN: clientOrigin } : {}) };

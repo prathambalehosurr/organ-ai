@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-10-20 — Manual Test Follow-up
+
+- Prevent a blood bank from completing a donation before its appointment date; disable the future-date donation check in the hospital dashboard.
+- Correct API test fixtures to match current Indian phone and Kannada locale rules, repair organ security-test INSERT handling, and isolate API routing tests from external Geoapify calls.
+- Add regressions for concurrent duplicate stock issue/transfer, no-recipient appeals, future appointment completion, date entry and hospital Stock navigation.
+
+Validation: lint and production build passed; 67/67 unit tests, 75/75 API tests, and 12/12 browser security checks passed. API and browser checks used disposable test databases; local synthetic data was preserved. SMTP remains unconfigured and live Geoapify routing was not checked in this follow-up.
+
 ## 2026-10-20 — Geoapify Routing Demo Setup
 
 - Route requests now use only `GEOAPIFY_API_KEY`; a Google Maps key is no longer passed to Geoapify.

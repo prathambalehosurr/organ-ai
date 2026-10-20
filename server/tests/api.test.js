@@ -30,7 +30,7 @@ const SCREENING_OK = { weight_kg: 64, hemoglobin_g_dl: 13.6, bp_systolic: 120, b
 // A request for a patient in hospital, asked for by a doctor; the bank confirms with the doctor.
 const HOSPITAL = {
     patient_name: 'Test Patient', hospital: 'Test Referral Hospital', ward: 'Surgical ward 5', indication: 'surgery',
-    doctor_name: 'Dr. Test Doctor', doctor_reg_no: 'MCT 0000', doctor_phone: '0712 000 999', doctor_declaration: true,
+    doctor_name: 'Dr. Test Doctor', doctor_reg_no: 'KMC 0000', doctor_phone: '+919876543210', doctor_declaration: true,
 };
 const CONFIRMED = 'Dr. Test Doctor';
 const s = {}; // state shared between the ordered test cases
@@ -191,6 +191,11 @@ test('TC16 Move appointment from pending to completed', async () => {
 
 test('TC17 Approve and verify a donation', async () => {
     const approve = await api('PATCH', `/appointments/${s.appointmentId}/status`, { token: s.bankA, body: { status: 'approved' } });
+    const before = await units(s.bankAId, 'O+');
+    const early = await api('PATCH', `/appointments/${s.appointmentId}/status`, { token: s.bankA, body: { status: 'completed', volume_ml: 450, screening: SCREENING_OK, blood_type: 'O+' } });
+    assert.equal(early.status, 409);
+    assert.equal(await units(s.bankAId, 'O+'), before);
+    await query('UPDATE appointments SET appointment_date = ? WHERE id = ?', [today(), s.appointmentId]);
     const verify = await api('PATCH', `/appointments/${s.appointmentId}/status`, { token: s.bankA, body: { status: 'completed', volume_ml: 450, screening: SCREENING_OK, blood_type: 'O+' } });
     assert.equal(approve.status, 200);
     assert.equal(verify.status, 200);
@@ -247,6 +252,35 @@ test('TC21 Inter-bank transfer of 4 units; wrong bank tries to approve', async (
     assert.equal(await units(s.bankBId, 'O+'), 6);
 });
 
+test('Concurrent recipient approvals and repeated transfer approval move each bag once', async () => {
+    await api('POST', '/stock', { token: s.bankB, body: { blood_type: 'O-', units: 1 } });
+    const request = (urgency) => api('POST', '/blood-requests', { token: s.recipient, body: { ...HOSPITAL, blood_bank_id: s.bankBId, blood_type: 'O-', units: 1, urgency } });
+    const [first, second] = await Promise.all([request('normal'), request('urgent')]);
+    assert.equal(first.status, 201);
+    assert.equal(second.status, 201);
+    const results = await Promise.all([first, second].map((r) => api('PATCH', `/blood-requests/${r.data.request.id}/status`, {
+        token: s.bankB, body: { status: 'approved', confirmed_with: CONFIRMED },
+    })));
+    assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+    const [issued] = await query('SELECT COUNT(*) AS n FROM blood_units WHERE blood_bank_id = ? AND blood_type = ? AND status = \'issued\' AND blood_request_id IN (?, ?)',
+        [s.bankBId, 'O-', first.data.request.id, second.data.request.id]);
+    assert.equal(issued.n, 1);
+    assert.equal(await units(s.bankBId, 'O-'), 0);
+
+    await api('POST', '/stock', { token: s.bankB, body: { blood_type: 'A-', units: 1 } });
+    const transfer = await api('POST', '/inter-bank-requests', { token: s.bankA, body: { to_bank_id: s.bankBId, blood_type: 'A-', units: 1 } });
+    assert.equal(transfer.status, 201);
+    const approvals = await Promise.all([1, 2].map(() => api('PATCH', `/inter-bank-requests/${transfer.data.request.id}/status`, {
+        token: s.bankB, body: { status: 'approved' },
+    })));
+    assert.deepEqual(approvals.map((r) => r.status).sort(), [200, 409]);
+    const [moved] = await query('SELECT COUNT(*) AS n FROM blood_units WHERE transfer_id = ? AND blood_bank_id = ? AND blood_type = ? AND status = \'available\'',
+        [transfer.data.request.id, s.bankAId, 'A-']);
+    assert.equal(moved.n, 1);
+    assert.equal(await units(s.bankBId, 'A-'), 0);
+    assert.equal(await units(s.bankAId, 'A-'), 1);
+});
+
 test('TC22 Stock falls below 5 units sends a low-stock notification', async () => {
     const { data } = await api('GET', '/notifications', { token: s.bankA });
     assert.ok(data.notifications.some((n) => n.category === 'low_stock' && n.title.includes('O+')));
@@ -271,7 +305,7 @@ async function approvedAppointment() {
         const res = await login(email, PASSWORD);
         [s.donor2, s.donor2Id] = [res.data.token, res.data.user.id];
     }
-    const book = await api('POST', '/appointments', { token: s.donor2, body: { blood_bank_id: s.bankAId, appointment_date: addDays(today(), 1), questionnaire: HEALTHY } });
+    const book = await api('POST', '/appointments', { token: s.donor2, body: { blood_bank_id: s.bankAId, appointment_date: today(), questionnaire: HEALTHY } });
     assert.equal(book.status, 201);
     const id = book.data.appointment.id;
     await api('PATCH', `/appointments/${id}/status`, { token: s.bankA, body: { status: 'approved' } });
@@ -356,20 +390,20 @@ test('TC28 Event stream refuses a request without a token', async () => {
     await res.body?.cancel();
 });
 
-/* ---------- Swahili and English (Recommendation 2) ---------- */
+/* ---------- Kannada and English (Recommendation 2) ---------- */
 
-test('TC29 Error messages follow the Accept-Language header', async () => {
+test('TC29 Error messages follow the supported Kannada Accept-Language header', async () => {
     const english = await api('POST', '/auth/login', { body: { email: s.donorEmail, password: testCredential() }, lang: 'en' });
-    const swahili = await api('POST', '/auth/login', { body: { email: s.donorEmail, password: testCredential() }, lang: 'sw-TZ' });
+    const kannada = await api('POST', '/auth/login', { body: { email: s.donorEmail, password: testCredential() }, lang: 'kn-IN' });
     assert.equal(english.data.error, 'Invalid email or password');
-    assert.equal(swahili.data.error, 'Barua pepe au nenosiri si sahihi');
+    assert.equal(kannada.data.error, 'ತಪ್ಪಾದ ಇಮೇಲ್ ಅಥವಾ ಗುಪ್ತಪದ');
 });
 
 test('TC30 The same notification is shown in each reader’s language', async () => {
     const english = await api('GET', '/notifications', { token: s.bankA, lang: 'en' });
-    const swahili = await api('GET', '/notifications', { token: s.bankA, lang: 'sw' });
+    const kannada = await api('GET', '/notifications', { token: s.bankA, lang: 'kn' });
     assert.ok(english.data.notifications.some((n) => n.title === 'Low stock: O+'));
-    assert.ok(swahili.data.notifications.some((n) => n.title === 'Akiba ndogo: O+'));
+    assert.ok(kannada.data.notifications.some((n) => n.title === 'ಕಡಿಮೆ ದಾಸ್ತಾನು: O+'));
 });
 
 /* ---------- Donors who need blood ---------- */
@@ -408,7 +442,7 @@ async function newDonor(label, bloodType, dateOfBirth, region = null) {
 }
 
 const book = (token, extra = {}) => api('POST', '/appointments', {
-    token, body: { blood_bank_id: s.bankAId, appointment_date: addDays(today(), 1), questionnaire: HEALTHY, ...extra },
+    token, body: { blood_bank_id: s.bankAId, appointment_date: today(), questionnaire: HEALTHY, ...extra },
 });
 
 test('TC33 Booking is refused when the health questionnaire shows a reason not to donate', async () => {
@@ -504,6 +538,20 @@ test('TC37 An appeal reaches only eligible donors of the group in the bank’s r
 
     const duplicate = await api('POST', '/appeals', { token: s.bankA, body: { blood_type: 'B-' } });
     assert.equal(duplicate.status, 409);
+});
+
+test('An appeal with no eligible donors creates no appeal or notifications', async () => {
+    const before = await query("SELECT COUNT(*) AS n FROM donor_appeals WHERE blood_bank_id = ?", [s.bankAId]);
+    const recipientsBefore = await query("SELECT COUNT(*) AS n FROM appeal_recipients r JOIN donor_appeals a ON a.id = r.appeal_id WHERE a.blood_bank_id = ?", [s.bankAId]);
+    const noticesBefore = await query("SELECT COUNT(*) AS n FROM notifications WHERE sender_id = ? AND category = 'appeal'", [s.bankAId]);
+    const res = await api('POST', '/appeals', { token: s.bankA, body: { blood_type: 'AB-', days: 2, message: 'Synthetic no-target check' } });
+    assert.equal(res.status, 422);
+    const after = await query("SELECT COUNT(*) AS n FROM donor_appeals WHERE blood_bank_id = ?", [s.bankAId]);
+    const recipientsAfter = await query("SELECT COUNT(*) AS n FROM appeal_recipients r JOIN donor_appeals a ON a.id = r.appeal_id WHERE a.blood_bank_id = ?", [s.bankAId]);
+    const noticesAfter = await query("SELECT COUNT(*) AS n FROM notifications WHERE sender_id = ? AND category = 'appeal'", [s.bankAId]);
+    assert.equal(after[0].n, before[0].n);
+    assert.equal(recipientsAfter[0].n, recipientsBefore[0].n);
+    assert.equal(noticesAfter[0].n, noticesBefore[0].n);
 });
 
 test('TC38 A donor books from the appeal and the bank sees the response', async () => {
@@ -687,8 +735,8 @@ test('TC47 Failed and refused logins are recorded; work that was rolled back is 
     const blocked = await auditLog(`?userId=${s.bankAId}&category=accounts`);
     assert.ok(blocked.data.entries.some((e) => e.action === 'auth.login_blocked'));
 
-    const swahili = await auditLog(`?category=accounts&search=${encodeURIComponent(s.donorEmail)}`, s.admin, 'sw');
-    assert.ok(swahili.data.entries.some((e) => e.summary === `Jaribio la kuingia lililoshindwa kwa ${s.donorEmail}`));
+    const kannada = await auditLog(`?category=accounts&search=${encodeURIComponent(s.donorEmail)}`, s.admin, 'kn');
+    assert.ok(kannada.data.entries.some((e) => e.summary === `${s.donorEmail} ಗಾಗಿ ವಿಫಲ ಲಾಗಿನ್ ಪ್ರಯತ್ನ`));
 
     // The refused approval in TC44 (expired bag) left no 'approved' entry and no second expiry entry.
     const { data: bankA } = await auditLog(`?userId=${s.bankAId}&category=requests`);
@@ -810,15 +858,15 @@ test('TC52 The manager gets month-by-month figures that match the recorded activ
 
 test('TC53 Users choose whether notifications are also emailed; emails follow the language they use', async () => {
     const email = `mail${RUN}@test.local`;
-    const reg = await api('POST', '/auth/register', { lang: 'sw', body: { role: 'recipient', name: 'Mail Test', email, password: PASSWORD } });
+    const reg = await api('POST', '/auth/register', { lang: 'kn', body: { role: 'recipient', name: 'Mail Test', email, password: PASSWORD } });
     assert.equal(reg.status, 201);
-    assert.deepEqual([reg.data.user.language, reg.data.user.email_notifications], ['sw', true]);
+    assert.deepEqual([reg.data.user.language, reg.data.user.email_notifications], ['kn', true]);
 
-    const token = (await login(email, PASSWORD)).data.token; // logs in without Swahili: emails switch to English
+    const token = (await login(email, PASSWORD)).data.token; // logs in without Kannada: emails switch to English
     assert.equal((await api('GET', '/auth/me', { token })).data.user.language, 'en');
-    const off = await api('PUT', '/auth/me', { token, body: { email_notifications: false, language: 'sw' } });
+    const off = await api('PUT', '/auth/me', { token, body: { email_notifications: false, language: 'kn' } });
     assert.equal(off.status, 200);
-    assert.deepEqual([off.data.user.email_notifications, off.data.user.language], [false, 'sw']);
+    assert.deepEqual([off.data.user.email_notifications, off.data.user.language], [false, 'kn']);
     assert.equal((await api('PUT', '/auth/me', { token, body: { language: 'fr' } })).status, 400);
 
     // Other users learn only whether email is set up, not the manager's figures.
@@ -891,7 +939,7 @@ test('TC57 Sending with a courier needs the courier details; only the supplying 
     const id = await approvedRequestFromDonor2();
     assert.equal((await step(s.bankB, id, { step: 'ready' })).status, 403);
     assert.equal((await step(s.bankA, id, { step: 'dispatched' })).status, 400);
-    for (const phone of ['00000000', '+254712345678', '0812345678', '07123456789', 712345678]) {
+    for (const phone of ['00000000', '+254712345678', '0812345678', '0712345678', 712345678]) {
         assert.equal((await step(s.bankA, id, {
             step: 'dispatched', courier_name: 'Test Courier', courier_phone: phone,
         })).status, 400, String(phone));
@@ -899,7 +947,7 @@ test('TC57 Sending with a courier needs the courier details; only the supplying 
     const before = (await api('GET', '/blood-requests', { token: s.bankA })).data.find((r) => r.id === id);
     assert.equal(before.delivery_status, 'preparing');
     assert.equal(before.courier_phone, null);
-    const sent = await step(s.bankA, id, { step: 'dispatched', courier_name: 'Test Courier', courier_phone: '0700 000 111' });
+    const sent = await step(s.bankA, id, { step: 'dispatched', courier_name: 'Test Courier', courier_phone: '09876 543 210' });
     assert.equal(sent.status, 200);
     assert.ok(sent.data.request.dispatched_at);
     assert.equal((await step(s.bankA, id, { step: 'ready' })).status, 409);
@@ -909,7 +957,7 @@ test('TC57 Sending with a courier needs the courier details; only the supplying 
     const delivered = await step(s.bankA, id, { step: 'received' });
     assert.equal(delivered.data.request.received_confirmed_by, 'bank');
     const { data: mine } = await api('GET', '/blood-requests', { token: s.donor2 });
-    assert.equal(mine.find((r) => r.id === id).courier_phone, '+255700000111');
+    assert.equal(mine.find((r) => r.id === id).courier_phone, '+919876543210');
 
     const month = today().slice(0, 7);
     const { data: trends } = await api('GET', `/reports/trends?from=${month}&to=${month}&bankId=${s.bankAId}`, { token: s.admin });
@@ -958,6 +1006,9 @@ test('TC59 A donor registers for the campaign; registrations and donations are c
 
     const { data: appts } = await api('GET', '/appointments', { token: s.bankA });
     assert.equal(appts.find((a) => a.id === booked.data.appointment.id).campaign_title, 'Test Drive');
+    // Advance the test fixture to the booked campaign day before recording collection.
+    await query('UPDATE campaigns SET campaign_date = ? WHERE id = ?', [today(), s.campaignId]);
+    await query('UPDATE appointments SET appointment_date = ? WHERE id = ?', [today(), booked.data.appointment.id]);
     const done = await api('PATCH', `/appointments/${booked.data.appointment.id}/status`, {
         token: s.bankA, body: { status: 'completed', volume_ml: 450, screening: SCREENING_OK, blood_type: 'O+' },
     });
@@ -1031,7 +1082,7 @@ test('TC62 A request names the hospital and the doctor, and the bank confirms wi
     const { data: list } = await api('GET', '/blood-requests', { token: s.bankA });
     const seen = list.find((r) => r.id === id);
     assert.equal(seen.hospital, HOSPITAL.hospital);
-    assert.equal(seen.doctor_phone, '+255712000999');
+    assert.equal(seen.doctor_phone, '+919876543210');
 
     const unconfirmed = await api('PATCH', `/blood-requests/${id}/status`, { token: s.bankA, body: { status: 'approved' } });
     assert.equal(unconfirmed.status, 400);
@@ -1041,20 +1092,20 @@ test('TC62 A request names the hospital and the doctor, and the bank confirms wi
     assert.equal(rejected.status, 200);
 });
 
-test('TC63 Registration validates Tanzanian mobile numbers for every self-registration role', async () => {
+test('TC63 Registration validates Indian mobile numbers for every self-registration role', async () => {
     for (const [role, phone, expected] of [
-        ['donor', '0712 345 678', '+255712345678'],
-        ['recipient', '0612345678', '+255612345678'],
-        ['bloodbank', '+255 712 345 678', '+255712345678'],
+        ['donor', '98765 43210', '+919876543210'],
+        ['recipient', '09876 543 210', '+919876543210'],
+        ['bloodbank', '+91 98765 43210', '+919876543210'],
     ]) {
         const body = {
             role, name: 'Test Recipient', email: `phone-${role}-${RUN}@test.local`, password: PASSWORD,
-            blood_type: 'O+', date_of_birth: '1998-04-12', region: 'Dar es Salaam',
+            blood_type: 'O+', date_of_birth: '1998-04-12', region: 'Bengaluru Urban',
         };
-        for (const invalid of ['00000000', '0512345678', '+254712345678', '07123456789', 712345678]) {
-            const res = await api('POST', '/auth/register', { body: { ...body, phone: invalid }, lang: 'sw' });
+        for (const invalid of ['00000000', '0512345678', '+254712345678', '0712345678', 712345678]) {
+            const res = await api('POST', '/auth/register', { body: { ...body, phone: invalid }, lang: 'kn' });
             assert.equal(res.status, 400, `${role}: ${invalid}`);
-            assert.ok(res.data.error.includes('namba sahihi ya simu ya Tanzania'));
+            assert.ok(res.data.error.includes('ಸರಿಯಾದ 10-ಅಂಕಿಯ ಭಾರತೀಯ ಮೊಬೈಲ್ ಸಂಖ್ಯೆಯನ್ನು ನಮೂದಿಸಿ'));
         }
         assert.equal((await query('SELECT id FROM users WHERE email = ?', [body.email])).length, 0);
         const registered = await api('POST', '/auth/register', { body: { ...body, phone } });
@@ -1063,13 +1114,13 @@ test('TC63 Registration validates Tanzanian mobile numbers for every self-regist
     }
 });
 
-test('TC64 Profile phone updates normalize valid numbers and leave data intact on invalid input', async () => {
+test('TC64 Profile phone updates normalize valid Indian numbers and leave data intact on invalid input', async () => {
     const update = (phone) => api('PUT', '/auth/me', { token: s.donor2, body: { phone } });
-    assert.equal((await update('0612 345 678')).data.user.phone, '+255612345678');
-    for (const invalid of ['00000000', '0812345678', '+254712345678', '07123456789', {}, 712345678]) {
+    assert.equal((await update('09876 543 210')).data.user.phone, '+919876543210');
+    for (const invalid of ['00000000', '0812345678', '+254712345678', '0712345678', {}, 712345678]) {
         assert.equal((await update(invalid)).status, 400, String(invalid));
-        assert.equal((await api('GET', '/auth/me', { token: s.donor2 })).data.user.phone, '+255612345678');
+        assert.equal((await api('GET', '/auth/me', { token: s.donor2 })).data.user.phone, '+919876543210');
     }
-    assert.equal((await update('+255712345678')).data.user.phone, '+255712345678');
+    assert.equal((await update('+919876543210')).data.user.phone, '+919876543210');
     assert.equal((await update('')).data.user.phone, null);
 });

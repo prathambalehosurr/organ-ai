@@ -41,6 +41,16 @@ try {
         blood_type: 'O+', date_of_birth: '1996-01-01', region: 'Bengaluru Urban', phone: '9876543210',
     } });
     assert.equal(registered.status, 201);
+    const bankEmail = `ui-bank-${randomBytes(6).toString('hex')}@test.local`;
+    const bankCredential = `Aa1-${randomBytes(24).toString('hex')}`;
+    const bank = await api('POST', '/auth/register', { body: {
+        role: 'bloodbank', name: 'Security Browser Bank', email: bankEmail, password: bankCredential,
+        region: 'Bengaluru Urban', phone: '9876543210',
+    } });
+    assert.equal(bank.status, 201);
+    const manager = await api('POST', '/auth/login', { body: { email: environment.adminEmail, password: environment.adminCredential } });
+    assert.equal(manager.status, 200);
+    assert.equal((await api('PATCH', `/users/${bank.data.user.id}/status`, { token: manager.data.token, body: { status: 'approved' } })).status, 200);
     browser = await chromium.launch({ headless: true, ...(process.platform === 'win32' ? { channel: 'chrome' } : {}) });
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
@@ -95,6 +105,14 @@ try {
         check(`Donor dashboard at ${width}px`);
     }
     await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(origin + '/dashboard/book');
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const appointmentDate = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`;
+    await page.getByLabel('Date', { exact: true }).fill(appointmentDate);
+    assert.equal(await page.locator('input[type="date"]').inputValue(), appointmentDate);
+    check('Donor appointment date input accepts and retains a valid future date');
+
     const payload = '</title><script>window.__security_xss=1</script><img src=x onerror=window.__security_xss=1>';
     for (const type of ['certificate', 'card']) {
         const pending = page.waitForEvent('download');
@@ -123,6 +141,17 @@ try {
     await page.reload();
     assert.ok(!(await context.cookies()).some((item) => item.name === 'obbs_session'));
     check('Server logout removes the cookie and prevents session restoration');
+
+    await page.getByLabel('Email', { exact: true }).fill(bankEmail);
+    await page.getByLabel('Account password', { exact: true }).fill(bankCredential);
+    await page.getByRole('button', { name: 'Log in', exact: true }).click();
+    await page.waitForURL('**/dashboard');
+    await page.getByRole('link', { name: 'Stock', exact: true }).click();
+    await page.waitForURL('**/dashboard/stock');
+    await page.getByRole('heading', { name: 'Receive blood bags', exact: true }).waitFor();
+    check('Hospital Stock navigation opens the stock form');
+    await page.getByRole('button', { name: 'Log out', exact: true }).click();
+    await page.waitForURL('**/login');
 
     await page.getByLabel('Email', { exact: true }).fill(environment.adminEmail);
     await page.getByLabel('Account password', { exact: true }).fill(environment.adminCredential);

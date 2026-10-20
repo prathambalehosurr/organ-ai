@@ -15,7 +15,7 @@ The frontend initially loaded a cached page while the API was stopped. After sta
 | Retrieval Hospital | Pass; synthetic workflows recorded | Stock: added 2 O+ units. Donations: approved the synthetic donor appointment, entered passing fictional measurements and recorded a 450 mL donation. Blood request: approved and issued 1 O+ unit after recording that confirmation was simulated without an external call. Inter-bank: supplied 1 O+ unit to Transplant Centre North. Campaign: created a 1-unit test campaign with 0 donors registered. Appeal: send was blocked because there were no eligible donors. Organ logistics: evaluation controls were inspected; evaluation remained unavailable because clinical rules are disabled. |
 | Transplant Centre North | Pass; transfer received | Signed in and submitted a request for 1 O+ unit from Retrieval Hospital. The supplying hospital approved it and the transfer record showed the issued bag and approved status. |
 | Manager | Pass for viewing | Overview, statistics, stock, bank approvals, organ registry, organ logistics, users, activity, reports, and notification form opened in the first pass. The monthly PDF download completed. No manager-only decision was submitted. |
-| Donor | Pass; synthetic appointment, donation and pledge recorded | A fictional donor account was registered. Donor card, campaign, appointments, history, organ pledge, blood request and booking screens opened. Booked an appointment for 22 Oct 2026, then the hospital completed the synthetic donation workflow using fictional measurements and recorded 450 mL. A local organ intent pledge was recorded with a synthetic contact; its card states it is not a government certificate or official NOTTO registration. |
+| Donor | Pass; synthetic appointment and pledge recorded | A fictional donor account was registered. Donor card, campaign, appointments, history, organ pledge, blood request and booking screens opened. Booked an appointment for 22 Oct 2026. The hospital then completed the synthetic donation workflow early on 20 Oct; this was an application defect fixed and regression-tested below. A local organ intent pledge was recorded with a synthetic contact; its card states it is not a government certificate or official NOTTO registration. |
 
 ## Test data and changes
 
@@ -27,4 +27,41 @@ Not completed: recipient confirmation of delivery/receipt, campaign donor regist
 
 ## Related automated checks
 
-The previous automated run passed lint, production build, 67/67 unit checks, and 10/10 browser security checks. The API suite reported 49 passed and 24 failed. Its first recipient-request failure is consistent with the fixture sending a Tanzanian phone number to the current Indian phone validator; other failures include Swahili expectations while the app supports Kannada. Later dependent cases cascade from these fixture mismatches; this manual run did not change those tests.
+## Follow-up investigation and fixes
+
+The 24 failures from the earlier API run were individually classified from their assertions and shared setup dependencies. They all reproduced in the isolated API test database; none required weakening production validation:
+
+| Failed check | Classification | Cause and resolution |
+| --- | --- | --- |
+| TC19, TC20 | Obsolete fixture | Doctor phone used a Tanzanian format and registration used a non-current council prefix. Updated fixture to valid Indian phone and KMC-style registration. |
+| TC21–23 | Cascade | Transfer/stock/request setup failed after TC19–20, so transfer balances and notifications were downstream failures. Resolved by correcting the request fixture. |
+| TC29–30 | Locale mismatch / cascade | Tests sent `sw` and expected Swahili although supported language is Kannada (`kn`); notification expectation then cascaded. Updated headers and Kannada text. |
+| TC31–32 | Cascade | Recipient request was missing after the invalid doctor fixture; priority cases had no valid request to exercise. |
+| TC42–46 | Cascade | Bag issue, transfer, expiry, discard and audit assertions depended on stock/request records that earlier failed setup never created. |
+| TC47 | Locale mismatch | Audit summary expected Swahili. Updated to the supported Kannada translation. |
+| TC52 | Cascade | Monthly totals were low because the earlier donation and issue setup failed. |
+| TC53 | Locale mismatch | Language preference test used unsupported `sw`; updated to `kn`. |
+| TC54 | Cascade | Mail preference test could not continue after TC53's unsupported preference caused its shared account setup to fail. |
+| TC56–57 | Cascade | Delivery and courier checks lacked the recipient request created by invalid TC19 setup. |
+| TC62 | Obsolete fixture | Request doctor number used Tanzanian format; updated to Indian format. |
+| TC63–64 | Obsolete fixture | Registration/profile tests asserted Tanzania phone rules and Swahili errors against the current Karnataka/India app. Updated fixtures and expectations; production rules unchanged. |
+| Organ matching security API check | Test fixture bug | INSERT results were incorrectly destructured as row arrays; corrected to use the insert result header. Its test environment now explicitly blanks the Geoapify key so it tests the unavailable-route behavior deterministically without external calls. |
+
+The real application defect was separate: the blood-bank appointment transition accepted `completed` for an appointment dated in the future. The API now rejects it with HTTP 409 until the appointment date arrives, and the hospital dashboard disables the donation-day check for future appointments. Regression checks assert both behavior and no stock change on rejection. The date input itself accepts and retains a correctly formatted future date; a browser check now verifies it.
+
+Inventory was reconciled from `blood_units` (one row per bag) against `blood_stock` and the transfer/request references. The three recorded synthetic units are: one opening/received unit issued to the fictional recipient request; one received unit transferred from Retrieval Hospital to Transplant Centre North; and one donation unit still available at Retrieval Hospital. This yields Retrieval Hospital 1 available O+ and Transplant Centre North 1 available O+ (2 available total; 1 issued). The request is still `preparing`, with no `received_confirmed_by` value; no receipt event was fabricated. Existing TC56 tests exercise allowed delivery transitions, role restrictions, confirmation by the recipient, and duplicate confirmation rejection. A concurrent regression check verifies competing one-unit requests and duplicate transfer approvals move each physical bag at most once.
+
+The campaign feature passed both registration and notification checks with fictional eligible donors. The no-eligible-donor appeal check returns 422 and asserts no appeal, recipient rows, or appeal notifications were created; the eligible B- appeal reaches only the eligible in-region donor. Organ matching retains its existing safeguards: clinical evaluation remains disabled without approved organ-specific rules. Geoapify code has unit coverage for coordinate order, missing keys and provider failure; the API tests intentionally run without a key. The local `.env` has a Geoapify key configured, but this follow-up did not validate that credential or perform a live route request, so no live routing success is claimed.
+
+SMTP configuration inspection found `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, and `SMTP_FROM` empty; `SMTP_PORT` is 587. Email delivery was not tested and is not configured. The remaining email check is to supply approved SMTP host, account, password and sender values, then send a controlled test message and verify receipt. The app's email queue/preferences and test/demo-address suppression are covered by automated tests only.
+
+## Follow-up verification
+
+- `npm run lint` — passed.
+- `npm run build` — passed (`vite v8.3.2`).
+- `npm run test:unit` — passed, 67/67. The first sandbox attempt could not bind a local auth-limiter test listener; rerun with local listener permission passed.
+- `npm run test:api` — passed, 75/75, using a disposable `obbs_test_*` database. This includes all 24 previously failing checks and the new appointment-date, no-target appeal, and concurrent issue/transfer regression checks.
+- `npm run test:security-ui` — passed, 12/12, using a disposable database. Covered login/session and CSRF behavior, donor appointment date entry, hospital Stock navigation, responsive donor views, safe downloads, and manager PDF export.
+- Browser/security tests and API tests did not alter `obbs`; no cleanup or truncation was run against it. The original synthetic account and workflow records remain for review.
+
+Software tests do not establish medical eligibility, clinical safety, real donor attendance, or a completed real-world delivery. No real doctor, donor, patient or hospital was contacted.

@@ -5,7 +5,7 @@ import PhoneInput from '../../components/PhoneInput.jsx';
 import StockGrid from '../../components/StockGrid.jsx';
 import { Alert, Badge, Card, Empty, Field, Loading, Stat, TableWrap } from '../../components/ui.jsx';
 import {
-    BLOOD_TYPES, DISCARD_REASON_LABELS, EXPIRY_WARNING_DAYS, INDICATION_LABELS, LOW_STOCK, VOLUME, appointmentNote, formatDate, formatDateTime,
+    BLOOD_TYPES, DISCARD_REASON_LABELS, EXPIRY_WARNING_DAYS, INDICATION_LABELS, LOW_STOCK, VOLUME, appointmentNote, formatDate, formatDateTime, todayString,
 } from '../../constants.js';
 import { useAction, useApi, useLiveRefresh } from '../../hooks.js';
 import { useI18n } from '../../i18n.jsx';
@@ -178,7 +178,7 @@ function AppointmentsPanel({ state, onChange }) {
                                             <button type="button" className="btn btn-sm btn-ghost" disabled={action.busy} onClick={() => update(a, 'rejected')}>{t('Reject')}</button>
                                         </>}
                                         {a.status === 'approved' && verifying !== a.id && <>
-                                            <button type="button" className="btn btn-sm btn-primary" disabled={action.busy} onClick={() => setVerifying(a.id)}>{t('Start donation-day check')}</button>
+                                            <button type="button" className="btn btn-sm btn-primary" disabled={action.busy || a.appointment_date > todayString()} onClick={() => setVerifying(a.id)}>{t('Start donation-day check')}</button>
                                             <button type="button" className="btn btn-sm btn-ghost" disabled={action.busy} onClick={() => update(a, 'rejected')}>{t('Did not attend')}</button>
                                         </>}
                                         {a.status === 'completed' && a.collected_volume_ml != null && (

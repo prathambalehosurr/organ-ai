@@ -210,6 +210,9 @@ router.patch('/:id/status', requireRole('bloodbank'), ah(async (req, res) => {
         if (!(TRANSITIONS[appt.status] || []).includes(requested)) {
             throw new HttpError(409, 'An appointment cannot move from {from} to {to}', { vars: { from: appt.status, to: requested } });
         }
+        if (requested === 'completed' && appt.appointment_date > today()) {
+            throw new HttpError(409, 'The appointment date has not arrived');
+        }
         const [donor] = await q('SELECT id, name, blood_type, blood_type_confirmed_at FROM users WHERE id = ?', [appt.donor_id]);
         const vars = { bank: req.user.name, date: appt.appointment_date };
         let notice;

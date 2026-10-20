@@ -55,17 +55,17 @@ test('Organ matching details and review decisions are staff-only and never chang
 
     assert.equal((await manager('GET', '/organs/matching/centres', { token: adminToken })).status, 200);
     const [admin] = await query("SELECT id FROM users WHERE role='admin' LIMIT 1");
-    const [centre] = await query(
+    const centre = await query(
         `INSERT INTO organ_transplant_centres (user_id, latitude, longitude, requested_services, organ_services, is_verified,
          transplant_authorized, retrieval_authorized, verification_reference, authorization_reference, authorization_expires_on, verified_by, verified_at)
          VALUES (?, 12.9, 77.6, JSON_ARRAY('kidneys'), JSON_ARRAY('kidneys'), 1, 1, 1, 'fictional verification', 'fictional authorization', DATE_ADD(CURRENT_DATE(), INTERVAL 30 DAY), ?, UTC_TIMESTAMP())`,
         [admin.id, admin.id]);
     matchingCentreId = centre.insertId;
-    const [request] = await query(
+    const request = await query(
         `INSERT INTO organ_requests (recipient_id, hospital, district, organ_type, blood_type, urgency, patient_name, doctor_name, doctor_phone, status)
          VALUES (?, 'Fictional Referral Hospital', 'Mysuru', 'kidneys', 'O+', 'normal', 'Fictional Recipient', 'Fictional Clinician', '+919876543210', 'pending')`, [userId]);
     matchingRequestId = request.insertId;
-    const [event] = await query(
+    const event = await query(
         "INSERT INTO organ_retrieval_events (centre_id, organ_type, event_reference, created_by) VALUES (?, 'kidneys', 'fictional-event', ?)",
         [matchingCentreId, admin.id]);
     matchingEventId = event.insertId;
