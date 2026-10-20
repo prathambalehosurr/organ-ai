@@ -7,7 +7,7 @@ import { PUBLIC_USER_FIELDS, authenticate, nowSeconds, publicUser, setSession, c
 import { audit } from '../utils/audit.js';
 import { HttpError, ah } from '../utils/http.js';
 import { disconnect } from '../utils/live.js';
-import { appLink, sendMail } from '../utils/mailer.js';
+import { appLink, safeMailErrorCode, sendMail } from '../utils/mailer.js';
 import { notify, notifyRole } from '../utils/notify.js';
 import { isBloodType, parseDate, today } from '../utils/rules.js';
 import { CREDENTIAL_RULE, cleanText, isEmail, isStrongPassword, phoneNumber } from '../utils/validate.js';
@@ -214,7 +214,7 @@ router.post('/forgot-password', ah(async (req, res) => {
         const link = appLink(`/reset-password?token=${token}`);
         await sendMail({ to: user.email, subject: req.t('Reset your password'), text: req.t(RESET_EMAIL, { name: user.name, link, minutes }) });
     } catch (err) {
-        console.error(`Password reset email failed: ${err.message}`);
+        console.error(`Password reset email failed (${safeMailErrorCode(err)}).`);
     }
 }));
 

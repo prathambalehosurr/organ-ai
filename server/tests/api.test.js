@@ -873,6 +873,7 @@ test('TC53 Users choose whether notifications are also emailed; emails follow th
     const status = await api('GET', '/notifications/email', { token });
     assert.equal(status.status, 200);
     assert.deepEqual(Object.keys(status.data), ['configured']);
+    assert.equal(status.data.configured, false);
     s.mailUser = { id: reg.data.user.id, token };
 });
 
@@ -885,7 +886,12 @@ test('TC54 Mail to demo and test addresses is never sent; only the manager check
     assert.equal(data.notifications.find((n) => n.title === `Email ${RUN}`).email_status, null);
 
     const status = await api('GET', '/notifications/email', { token: s.admin });
-    assert.deepEqual(Object.keys(status.data).sort(), ['configured', 'failed', 'from', 'pending', 'sent']);
+    assert.deepEqual(Object.keys(status.data).sort(), ['configured', 'failed', 'pending', 'sent']);
+    if (!status.data.configured) {
+        const disabled = await api('POST', '/notifications/email/test', { token: s.admin, body: { to: 'controlled@example.org' } });
+        assert.equal(disabled.status, 400);
+        assert.match(disabled.data.error, /SMTP_HOST/);
+    }
     assert.equal((await api('POST', '/notifications/email/test', { token: s.admin, body: { to: 'not-an-email' } })).status, 400);
     assert.equal((await api('POST', '/notifications/email/test', { token: s.admin, body: { to: `x${RUN}@test.local` } })).status, 400);
     assert.equal((await api('POST', '/notifications/email/test', { token: s.mailUser.token, body: { to: 'someone@gmail.com' } })).status, 403);

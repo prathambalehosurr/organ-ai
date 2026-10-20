@@ -1,5 +1,4 @@
 import { Router } from 'express';
-import { config } from '../config.js';
 import { query, withTransaction } from '../db.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
 import { audit } from '../utils/audit.js';
@@ -74,7 +73,7 @@ router.get('/email', ah(async (req, res) => {
         `SELECT email_status AS status, COUNT(*) AS n FROM notifications
          WHERE email_status IS NOT NULL AND sent_at >= NOW() - INTERVAL 30 DAY GROUP BY email_status`);
     const count = (status) => Number(rows.find((r) => r.status === status)?.n ?? 0);
-    res.json({ configured, from: configured ? config.smtp.from : null, sent: count('sent'), pending: count('pending'), failed: count('failed') });
+    res.json({ configured, sent: count('sent'), pending: count('pending'), failed: count('failed') });
 }));
 
 // The manager sends a test email to check the email account in server/.env.
@@ -89,8 +88,8 @@ router.post('/email/test', requireRole('admin'), ah(async (req, res) => {
             subject: req.t('Test email from the Online Blood Banking System'),
             text: req.t('This test email shows that the system can send email. Notifications will now reach users at their email addresses as well.\n\n{link}', { link: appLink() }),
         });
-    } catch (err) {
-        throw new HttpError(502, 'The email could not be sent: {reason}', { vars: { reason: err.message } });
+    } catch {
+        throw new HttpError(502, 'The email could not be sent. Check server mail configuration and retry.');
     }
     res.json({ message: req.t('Test email sent to {to}. Check the inbox, and the spam folder if it is not there.', { to }) });
 }));

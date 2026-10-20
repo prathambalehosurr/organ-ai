@@ -51,6 +51,59 @@ try {
     const manager = await api('POST', '/auth/login', { body: { email: environment.adminEmail, password: environment.adminCredential } });
     assert.equal(manager.status, 200);
     assert.equal((await api('PATCH', `/users/${bank.data.user.id}/status`, { token: manager.data.token, body: { status: 'approved' } })).status, 200);
+
+    const destinationEmail = `ui-route-${randomBytes(6).toString('hex')}@test.local`;
+    const destination = await api('POST', '/auth/register', { body: {
+        role: 'bloodbank', name: 'Fictional UI Transplant Centre', email: destinationEmail,
+        password: `Aa1-${randomBytes(24).toString('hex')}`, region: 'Bengaluru Urban', phone: '9876543210',
+    } });
+    assert.equal(destination.status, 201);
+    assert.equal((await api('PATCH', `/users/${destination.data.user.id}/status`, { token: manager.data.token, body: { status: 'approved' } })).status, 200);
+    const [originCentre] = await environment.db.query(
+        `INSERT INTO organ_transplant_centres (user_id, latitude, longitude, requested_services, organ_services, is_verified,
+         retrieval_authorized, verification_reference, authorization_reference, authorization_expires_on, verified_by, verified_at)
+         VALUES (?, 12.9716, 77.5946, JSON_ARRAY('kidneys'), JSON_ARRAY(), 1, 1, 'fictional UI verification', 'fictional UI authorization', DATE_ADD(CURRENT_DATE(), INTERVAL 30 DAY), ?, UTC_TIMESTAMP())`,
+        [bank.data.user.id, manager.data.user.id]);
+    const [destinationCentre] = await environment.db.query(
+        `INSERT INTO organ_transplant_centres (user_id, latitude, longitude, requested_services, organ_services, is_verified,
+         transplant_authorized, verification_reference, authorization_reference, authorization_expires_on, verified_by, verified_at)
+         VALUES (?, 12.9166, 77.6101, JSON_ARRAY('kidneys'), JSON_ARRAY('kidneys'), 1, 1, 'fictional UI verification', 'fictional UI authorization', DATE_ADD(CURRENT_DATE(), INTERVAL 30 DAY), ?, UTC_TIMESTAMP())`,
+        [destination.data.user.id, manager.data.user.id]);
+    const organRequest = await api('POST', '/organs/requests', { token: manager.data.token, body: {
+        hospital: 'Fictional UI Test Hospital', district: 'Bengaluru Urban', organ_type: 'kidneys', blood_type: 'O+',
+        patient_name: 'Synthetic UI Patient', doctor_name: 'Synthetic UI Clinician', doctor_phone: '9876543210',
+    } });
+    assert.equal(organRequest.status, 200);
+    assert.equal((await api('PUT', `/organs/requests/${organRequest.data.request.id}/status`, {
+        token: manager.data.token, body: { status: 'approved' },
+    })).status, 200);
+    const transport = await api('POST', '/organs/transports', { token: manager.data.token, body: {
+        request_id: organRequest.data.request.id, origin_centre_id: originCentre.insertId,
+        destination_centre_id: destinationCentre.insertId, notes: 'Synthetic route display check',
+    } });
+    assert.equal(transport.status, 201);
+    const mockGeometry = JSON.stringify({ type: 'LineString', coordinates: [[77.5946, 12.9716], [77.6101, 12.9166]] });
+    await environment.db.query(
+        `INSERT INTO organ_route_cache (origin_centre_id, destination_centre_id, provider, distance_meters, duration_seconds, geometry, calculated_at)
+         VALUES (?, ?, 'Geoapify', 18136, 1141, ?, UTC_TIMESTAMP())`,
+        [originCentre.insertId, destinationCentre.insertId, mockGeometry]);
+    const bankSession = await api('POST', '/auth/login', { body: { email: bankEmail, password: bankCredential } });
+    assert.equal(bankSession.status, 200);
+    const donorSession = await api('POST', '/auth/login', { body: { email, password: credential } });
+    assert.equal(donorSession.status, 200);
+    const routePath = `/organs/transports/${transport.data.transport_id}/route`;
+    const managerRoute = await api('GET', routePath, { token: manager.data.token });
+    const bankRoute = await api('GET', routePath, { token: bankSession.data.token });
+    assert.deepEqual([managerRoute.status, bankRoute.status], [200, 200]);
+    assert.equal((await api('GET', routePath, { token: donorSession.data.token })).status, 403);
+    assert.deepEqual([managerRoute.data.route.provider, managerRoute.data.route.distance_meters,
+        managerRoute.data.route.duration_seconds, managerRoute.data.route.geometry.type], ['Geoapify', 18136, 1141, 'LineString']);
+    assert.equal((await api('GET', routePath, { token: manager.data.token })).data.route.calculated_at, managerRoute.data.route.calculated_at);
+    assert.equal(managerRoute.data.transport_status, 'authorized');
+    const [[unchangedRequest]] = await environment.db.query('SELECT status FROM organ_requests WHERE id = ?', [organRequest.data.request.id]);
+    assert.equal(unchangedRequest.status, 'approved');
+    check('Authenticated logistics API serves cached route only to staff and involved hospitals without changing workflow status');
+
     browser = await chromium.launch({ headless: true, ...(process.platform === 'win32' ? { channel: 'chrome' } : {}) });
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
@@ -165,6 +218,45 @@ try {
     assert.match(pdf.suggestedFilename(), /\.pdf$/);
     assert.equal((await readFile(await pdf.path())).subarray(0, 5).toString(), '%PDF-');
     check('Manager PDF export works with the patched PDF library');
+
+    const routeUrl = `${origin}/api${routePath}`;
+    const routeStatuses = [];
+    page.on('response', (response) => { if (response.url() === routeUrl) routeStatuses.push(response.status()); });
+    await page.goto(origin + '/dashboard/organs');
+    await page.route(routeUrl, async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        await route.continue();
+    });
+    await page.getByRole('button', { name: 'Organ Transports & Routing', exact: true }).click();
+    await page.getByText('Loading…', { exact: true }).last().waitFor({ state: 'visible' });
+    await page.getByRole('heading', { name: /Road Route & Transit Details/ }).waitFor();
+    await page.getByText('18.1 km road', { exact: true }).waitFor();
+    await page.getByText('20 min estimated', { exact: true }).waitFor();
+    await page.getByText('Geoapify', { exact: true }).last().waitFor();
+    await page.locator('.leaflet-overlay-pane path').first().waitFor({ state: 'visible' });
+    assert.equal(routeStatuses.at(-1), 200);
+    await page.unroute(routeUrl);
+    check('Hospital transport UI loads cached road metrics, provider, timestamp and route geometry');
+
+    await environment.db.query('DELETE FROM organ_route_cache WHERE origin_centre_id = ? AND destination_centre_id = ?',
+        [originCentre.insertId, destinationCentre.insertId]);
+    const unavailable = await api('GET', routePath, { token: manager.data.token });
+    assert.equal(unavailable.status, 200);
+    assert.equal(unavailable.data.route.status, 'unavailable');
+    assert.equal(unavailable.data.route.distance_meters, undefined);
+    assert.equal(unavailable.data.route.duration_seconds, undefined);
+    assert.ok(unavailable.data.straight_line_meters > 0);
+    assert.equal(unavailable.data.transport_status, 'authorized');
+    await page.getByRole('button', { name: 'View Route', exact: true }).click();
+    await page.getByText('Road routing unavailable', { exact: true }).waitFor();
+    await page.getByText(/Approximate straight-line distance:/).waitFor();
+    assert.equal(await page.getByText('Road Distance', { exact: true }).count(), 0);
+    assert.equal(await page.getByText('Estimated Road Duration', { exact: true }).count(), 0);
+    assert.equal(routeStatuses.at(-1), 200);
+    const [[unchangedTransport]] = await environment.db.query('SELECT status FROM organ_transports WHERE id = ?', [transport.data.transport_id]);
+    const [[stillApproved]] = await environment.db.query('SELECT status FROM organ_requests WHERE id = ?', [organRequest.data.request.id]);
+    assert.deepEqual([unchangedTransport.status, stillApproved.status], ['authorized', 'approved']);
+    check('Unavailable routing shows straight-line-only fallback, no road ETA/distance, and no workflow transition');
     assert.deepEqual(errors, []);
     console.log(`${checks} browser security checks passed in a disposable database.`);
 } finally {

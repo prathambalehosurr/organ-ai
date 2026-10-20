@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-10-20 — SMTP Safety and Logistics Verification
+
+- Validate SMTP host, port and complete authentication settings; require STARTTLS or implicit TLS, set connection timeouts, and keep provider errors out of client responses/logs.
+- Add mocked SMTP delivery, authentication, timeout, TLS and test-recipient checks; prevent a declined delivery from being marked sent.
+- Serve valid cached routes when Geoapify is unavailable and exercise authenticated route retrieval, geometry display and straight-line-only fallback in browser checks.
+
+Validation: lint/build passed; 72/72 unit, 75/75 API and 15/15 browser checks passed using disposable databases. SMTP is not configured, so no email was sent. Live Geoapify routing was separately verified against fictional test-centre coordinates; automated tests remain offline.
+
 ## 2026-10-20 — Live Geoapify Routing Verification
 
 - Validate Geoapify route geometry as a LineString or MultiLineString with valid geographic coordinates; malformed successful responses remain unavailable with no road metrics.

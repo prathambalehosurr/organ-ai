@@ -38,7 +38,6 @@ function parseInputId(value) {
 
 async function routeFor(origin, destination) {
     const apiKey = config.geoapifyApiKey;
-    if (!apiKey) return { status: 'unavailable', provider: null, calculated_at: null };
     const [cached] = await query(
         `SELECT distance_meters, duration_seconds, geometry, calculated_at FROM organ_route_cache
          WHERE origin_centre_id = ? AND destination_centre_id = ? AND provider = 'Geoapify'
@@ -57,6 +56,7 @@ async function routeFor(origin, destination) {
             calculated_at: cached.calculated_at,
         };
     }
+    if (!apiKey) return { status: 'unavailable', provider: null, calculated_at: null };
     const result = await fetchRoadRoute(origin, destination, { apiKey });
     if (result.status === 'available') {
         await query(

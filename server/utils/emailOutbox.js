@@ -1,6 +1,6 @@
 import { query } from '../db.js';
 import { translate, translateNotification } from './i18n.js';
-import { appLink, mailerReady, sendMail } from './mailer.js';
+import { appLink, mailerReady, safeMailErrorCode, sendMail } from './mailer.js';
 import { onEmailQueued } from './notify.js';
 
 /*
@@ -87,13 +87,16 @@ export async function sendPendingEmails() {
                 for (const row of rows) {
                     lastId = row.id;
                     try {
-                        await sendMail(composeEmail(row));
+                        if (!await sendMail(composeEmail(row))) {
+                            await query("UPDATE notifications SET email_status = 'failed', email_attempts = email_attempts + 1, emailed_at = NOW() WHERE id = ?", [row.id]);
+                            continue;
+                        }
                         await query("UPDATE notifications SET email_status = 'sent', email_attempts = email_attempts + 1, emailed_at = NOW() WHERE id = ?", [row.id]);
                         sent += 1;
                     } catch (err) {
                         const status = row.email_attempts + 1 >= MAX_ATTEMPTS ? 'failed' : 'pending';
                         await query('UPDATE notifications SET email_status = ?, email_attempts = email_attempts + 1, emailed_at = NOW() WHERE id = ?', [status, row.id]);
-                        console.error(`Email to ${row.email} failed: ${err.message}`);
+                        console.error(`SMTP delivery failed (${safeMailErrorCode(err)}).`);
                         if (!RECIPIENT_ERRORS.has(err.code)) {
                             stop = true;
                             break;
@@ -111,7 +114,7 @@ export async function sendPendingEmails() {
 // Sends waiting emails now and whenever a notification is emailed, and checks every minute for retries.
 export function startEmailOutbox() {
     if (!mailerReady()) return;
-    const run = () => sendPendingEmails().catch((err) => console.error(`Sending emails failed: ${err.message}`));
+    const run = () => sendPendingEmails().catch((err) => console.error(`Email outbox failed (${safeMailErrorCode(err)}).`));
     onEmailQueued(run);
     run();
     setInterval(run, CHECK_INTERVAL_MS).unref();

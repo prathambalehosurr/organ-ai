@@ -412,12 +412,11 @@ function EmailGateway() {
             {!s && !status.error && <Loading />}
             {s && !s.configured && (
                 <p className="note-box small">
-                    {t('No email account is set, so notifications are shown in the system only. Fill in SMTP_HOST, SMTP_USER, SMTP_PASSWORD and SMTP_FROM in server/.env (see .env.example) and restart the API.')}
+                    {t('No email account is set, so notifications are shown in the system only. Fill in SMTP_HOST, SMTP_USER and SMTP_PASSWORD in server/.env (SMTP_FROM is optional) and restart the API.')}
                 </p>
             )}
             {s?.configured && (
                 <>
-                    <p className="muted small">{t('Notifications are emailed from {from}.', { from: s.from })}</p>
                     <div className="stats">
                         <Stat label={t('Emails sent (30 days)')} value={s.sent} tone="good" />
                         <Stat label={t('Waiting to be sent')} value={s.pending} tone={s.pending ? 'warn' : undefined} />

@@ -24,10 +24,10 @@ export const config = {
     // SMTP is required for email delivery. Messages and reset links are never logged.
     smtp: {
         host: process.env.SMTP_HOST || '',
-        port: Number(process.env.SMTP_PORT) || 587,
+        port: process.env.SMTP_PORT?.trim() ? Number(process.env.SMTP_PORT) : 587,
         user: process.env.SMTP_USER || '',
         password: process.env.SMTP_PASSWORD || '',
-        from: process.env.SMTP_FROM || process.env.SMTP_USER || 'Online Blood Banking System <no-reply@obbs.local>',
+        from: process.env.SMTP_FROM || process.env.SMTP_USER || '',
     },
     // A reset link works once, for this many minutes.
     passwordResetMinutes: 30,
