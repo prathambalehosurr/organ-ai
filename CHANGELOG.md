@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-10-20 — Live Geoapify Routing Verification
+
+- Validate Geoapify route geometry as a LineString or MultiLineString with valid geographic coordinates; malformed successful responses remain unavailable with no road metrics.
+- Expand mocked route and matrix coverage for invalid credentials, rate limits, provider failures, timeouts, malformed data and missing coordinates.
+
+Validation: one controlled live Routing API request between the verified fictional Bengaluru North and South transplant centres returned road distance, duration and MultiLineString geometry. Lint/build passed; 68/68 unit tests, 75/75 API tests and 12/12 browser security checks passed. The key remains server-side and its value was absent from the production bundle. Automated tests use mocked provider responses and no live network.
+
 ## 2026-10-20 — Manual Test Follow-up
 
 - Prevent a blood bank from completing a donation before its appointment date; disable the future-date donation check in the hospital dashboard.

@@ -26,6 +26,18 @@ export function haversineDistanceMeters(coord1, coord2) {
     return Math.round(R * c);
 }
 
+function validRouteGeometry(geometry) {
+    const validPoint = (point) => Array.isArray(point) && point.length >= 2 &&
+        Number.isFinite(point[0]) && point[0] >= -180 && point[0] <= 180 &&
+        Number.isFinite(point[1]) && point[1] >= -90 && point[1] <= 90;
+    if (geometry?.type === 'LineString')
+        return Array.isArray(geometry.coordinates) && geometry.coordinates.length >= 2 && geometry.coordinates.every(validPoint);
+    if (geometry?.type === 'MultiLineString')
+        return Array.isArray(geometry.coordinates) && geometry.coordinates.length > 0 &&
+            geometry.coordinates.every((line) => Array.isArray(line) && line.length >= 2 && line.every(validPoint));
+    return false;
+}
+
 export function generateExternalMapUrl(origin, destination) {
     const o = normalizeCoordinates(origin?.latitude, origin?.longitude);
     const d = normalizeCoordinates(destination?.latitude, destination?.longitude);
@@ -119,7 +131,7 @@ export async function fetchGeoapifyRoute(origin, destination, { apiKey, fetchImp
         const time = feature?.properties?.time;
         const geometry = feature?.geometry;
 
-        if (!Number.isFinite(distance) || distance < 0 || !Number.isFinite(time) || time < 0 || !geometry) {
+        if (!Number.isFinite(distance) || distance < 0 || !Number.isFinite(time) || time < 0 || !validRouteGeometry(geometry)) {
             return { status: 'unavailable', provider: 'Geoapify', calculated_at: now() };
         }
 

@@ -92,6 +92,8 @@ test('Geoapify Routing API: enforces lat,lon coordinate order and mode=drive in 
     assert.equal(result.duration_seconds, 9800);
     assert.deepEqual(result.geometry.type, 'LineString');
     assert.equal(result.geometry.coordinates.length, 2);
+    assert.match(result.calculated_at, /^\d{4}-\d\d-\d\dT/);
+    assert.equal(JSON.stringify(result).includes('test-geoapify-key'), false);
 });
 
 test('Geoapify Route Matrix API: enforces GeoJSON [lon, lat] coordinate ordering and maps sources to targets', async () => {
@@ -178,6 +180,30 @@ test('Geoapify Route Matrix API: handles 1D flattened response format safely', a
     assert.equal(result.duration_seconds, 9800);
 });
 
+test('Geoapify Route Matrix API: provider failures, malformed cells, and missing coordinates stay unavailable', async () => {
+    const targets = [{ id: 21, latitude: 12.2958, longitude: 76.6394 }];
+    const rateLimited = await fetchGeoapifyMatrix(mockOrigin, targets, {
+        apiKey: 'key', fetchImpl: async () => ({ ok: false, status: 429 }),
+    });
+    assert.equal(rateLimited.size, 0);
+
+    const malformed = await fetchGeoapifyMatrix(mockOrigin, targets, {
+        apiKey: 'key', fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({
+            sources_to_targets: [[{ distance: 100, time: 'unknown' }]],
+        }) }),
+    });
+    assert.equal(malformed.get(21).status, 'unavailable');
+    assert.equal(malformed.get(21).distance_meters, undefined);
+    assert.equal(malformed.get(21).duration_seconds, undefined);
+
+    let called = false;
+    const missingCoordinates = await fetchGeoapifyMatrix({ latitude: null, longitude: 77 }, targets, {
+        apiKey: 'key', fetchImpl: async () => { called = true; },
+    });
+    assert.equal(missingCoordinates.size, 0);
+    assert.equal(called, false);
+});
+
 test('Geoapify: handles missing API key without calling network or throwing', async () => {
     let networkCalled = false;
     const mockFetch = async () => {
@@ -201,7 +227,17 @@ test('Geoapify: handles provider errors, rate limits, and network timeouts grace
         fetchImpl: async () => ({ ok: false, status: 429, json: async () => ({ message: 'Rate limit exceeded' }) }),
     });
     assert.equal(rateLimited.status, 'unavailable');
+    assert.equal(rateLimited.http_status, 429);
     assert.equal(rateLimited.duration_seconds, undefined);
+
+    // Invalid API credentials are reported as an unavailable provider response, without echoing the key or provider body.
+    const invalidCredential = await fetchGeoapifyRoute(mockOrigin, mockDest, {
+        apiKey: 'private-invalid-test-key',
+        now: () => '2026-10-20T00:00:00.000Z',
+        fetchImpl: async () => ({ ok: false, status: 401, json: async () => ({ message: 'private-invalid-test-key rejected' }) }),
+    });
+    assert.deepEqual(invalidCredential, { status: 'unavailable', provider: 'Geoapify', calculated_at: '2026-10-20T00:00:00.000Z', http_status: 401 });
+    assert.equal(JSON.stringify(invalidCredential).includes('private-invalid-test-key'), false);
 
     // HTTP 500 Server Error
     const serverError = await fetchGeoapifyRoute(mockOrigin, mockDest, {
@@ -232,6 +268,31 @@ test('Geoapify: handles provider errors, rate limits, and network timeouts grace
     });
     assert.equal(malformed.status, 'unavailable');
     assert.equal(malformed.distance_meters, undefined);
+
+    const malformedGeometry = await fetchGeoapifyRoute(mockOrigin, mockDest, {
+        apiKey: 'key',
+        fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ features: [{
+            properties: { distance: 100, time: 20 }, geometry: { type: 'Point', coordinates: [77, 12] },
+        }] }) }),
+    });
+    assert.equal(malformedGeometry.status, 'unavailable');
+    assert.equal(malformedGeometry.distance_meters, undefined);
+
+    const invalidCoordinates = await fetchGeoapifyRoute({ latitude: 95, longitude: 77 }, mockDest, {
+        apiKey: 'key', fetchImpl: async () => { throw new Error('must not call provider'); },
+    });
+    assert.equal(invalidCoordinates.status, 'unavailable');
+    assert.equal(invalidCoordinates.error, 'Invalid coordinates');
+
+    const validMultiLine = await fetchGeoapifyRoute(mockOrigin, mockDest, {
+        apiKey: 'key', fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ features: [{
+            properties: { distance: 250, time: 30 }, geometry: { type: 'MultiLineString', coordinates: [
+                [[77.5, 12.9], [77.6, 13]], [[77.6, 13], [77.7, 13.1]],
+            ] },
+        }] }) }),
+    });
+    assert.equal(validMultiLine.status, 'available');
+    assert.equal(validMultiLine.geometry.type, 'MultiLineString');
 });
 
 test('Geoapify: Haversine distance fallback provides straight-line distance without fabricating road ETA', () => {
