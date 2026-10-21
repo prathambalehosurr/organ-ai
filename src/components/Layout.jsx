@@ -109,7 +109,7 @@ function Shell() {
                         </Suspense>
                     </ErrorBoundary>
                 </main>
-                <footer className="footer">{t('Online Blood Banking System · Institute of Finance Management · 2026')}</footer>
+                <footer className="footer">Organ AI · Institute of Finance Management · 2026</footer>
             </div>
         </div>
     );

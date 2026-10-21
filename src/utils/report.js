@@ -182,7 +182,7 @@ export async function downloadMonthlyReport(summary, trends = null) {
     const monthName = new Date(Number(year), Number(month) - 1, 1).toLocaleString(getLocale(), { month: 'long', year: 'numeric' });
 
     doc.setFillColor(...RED).rect(0, 0, 210, 12, 'F');
-    doc.setFont('helvetica', 'bold').setFontSize(16).text(t('Online Blood Banking System'), 15, y + 4);
+    doc.setFont('helvetica', 'bold').setFontSize(16).text('Organ AI', 15, y + 4);
     y += 11;
     doc.setFont('helvetica', 'normal').setFontSize(11).text(t('Monthly report: {month}', { month: monthName }), 15, y);
     y += 5;

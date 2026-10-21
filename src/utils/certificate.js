@@ -32,7 +32,7 @@ export function downloadCertificate(donation, donorName) {
 <body><div class="cert">
   <svg class="drop" viewBox="0 0 32 32"><path d="M16 2C16 2 6 14 6 20a10 10 0 0 0 20 0C26 14 16 2 16 2z" fill="#a51d24"/></svg>
   <h1>${escape(t('Certificate of Blood Donation'))}</h1>
-  <h2>${escape(t('Online Blood Banking System'))}</h2>
+  <h2>Organ AI</h2>
   <p>${escape(t('This certificate is proudly presented to'))}</p>
   <div class="name">${escape(donorName)}</div>
   <p>${escape(t('in grateful recognition of a voluntary, unpaid blood donation that may help save the lives of patients in need.'))}</p>

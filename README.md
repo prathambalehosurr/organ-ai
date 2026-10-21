@@ -1,9 +1,11 @@
-# Karnataka Blood Bank & Organ Donation Platform
+# Organ AI
 
-A comprehensive, production-oriented healthcare platform connecting **blood & organ donors**, **recipients**, **blood banks**, **hospitals**, and the **Blood Bank Manager (admin)** across **Karnataka, India**.
+A comprehensive healthcare platform connecting **blood and organ donors**, **recipients**, **blood banks**, **hospitals**, and the **Blood Bank Manager (admin)** across **Karnataka, India**.
 Full bilingual support in **English** and **Kannada (ಕನ್ನಡ)**. Built with React 19 + Vite frontend, Node.js/Express REST API, and MySQL database.
 
 Maintained by Pratham Balehosur
+
+Windows and macOS demo setup instructions are in [DEMO-SETUP.md](DEMO-SETUP.md).
 
 ## Highlights
 
@@ -96,6 +98,46 @@ The local security update replaced 44 accounts' published demo passwords without
 removing users, stock, donations, requests or notifications. Your existing custom
 manager password was preserved; the new `.env` password is used only when explicitly
 creating/resetting that account.
+
+### Karnataka synthetic platform demo
+
+The isolated Karnataka demo dataset uses a separate MySQL database named `obbs_demo` on the configured MySQL server (for this setup: `localhost:3306`). The command is pinned to that name and refuses to use `obbs`; the app's normal `DB_NAME` remains `obbs`.
+
+From `server/`, inspect the plan, then create the dataset:
+
+```bash
+npm run seed:karnataka-demo -- --target obbs_demo --dry-run
+npm run seed:karnataka-demo -- --target obbs_demo --apply
+```
+
+The seed includes fictional manager, bank, donor and recipient accounts, stock bags, appointments, requests, transfers, campaigns, appeal examples, notifications, audit entries and informational organ records. It sends no messages or provider requests. The synthetic account emails and generated passwords are kept locally in the ignored `.local/demo-credentials.json`; do not copy that file into source control. Organ clinical evaluation and matching remain disabled, with no retrieval events, route cache or transports created.
+
+To run the local UI against this dataset without editing `server/.env`, use process-local PowerShell overrides. In a terminal from `server/`, start the API:
+
+```powershell
+$env:DB_NAME = 'obbs_demo'
+$env:HOST = '127.0.0.1'
+$env:PORT = '5001'
+$env:CLIENT_ORIGIN = 'http://127.0.0.1:5174'
+$env:SMTP_HOST = ''
+$env:SMTP_USER = ''
+$env:SMTP_PASSWORD = ''
+$env:SMTP_FROM = ''
+$env:GEOAPIFY_API_KEY = ''
+npm run dev
+```
+
+Confirm the API startup log says it connected to `obbs_demo`; `/api/health` reports `database: connected` but does not return the schema name. In another terminal from the project root, start the UI with a matching proxy:
+
+```powershell
+$env:OBBS_WEB_PORT = '5174'
+$env:OBBS_API_PORT = '5001'
+npm run dev
+```
+
+The API's scheduled expiry and donor-reminder checks also run against the selected database. All writes therefore stay in `obbs_demo`; blank SMTP and Geoapify overrides prevent email and external routing. If you choose different ports, update `CLIENT_ORIGIN`, `OBBS_WEB_PORT` and `OBBS_API_PORT` together.
+
+To remove only this demo database, run `npm run clean:karnataka-demo` from `server/`. Cleanup is hard-pinned to `obbs_demo`, checks its dataset marker, and refuses when the application database is configured as `obbs_demo`; it cannot target `obbs`. It also leaves the local credential file in place. Verify the target before cleanup because the command removes the entire marked `obbs_demo` database.
 
 ## Tests (Chapter 5)
 

@@ -1,5 +1,36 @@
 # Changelog
 
+## 2026-10-21 — Organ AI Demo Launchers
+
+- Rebrand the visible app, login/sidebar logo, browser/PWA metadata, and generated certificates, donor cards and reports as Organ AI.
+- Add Windows and macOS launchers that pin the API to `obbs_demo`, refuse occupied service ports, and never install, migrate, seed or import databases.
+- Add a demo-only API entrypoint that verifies its resolved and connected database before listening and skips automatic startup expiry/reminder writes.
+- Document per-platform dependencies, local environment setup and a manual demo-database transfer procedure.
+
+Validation: lint and build passed; Node syntax and static launcher/configuration assertions passed. The Bash parser was unavailable on Windows, so the macOS script was not executed. No databases or running services were started or changed.
+
+## 2026-10-21 — Isolated Karnataka Demo Dataset
+
+- Add a target-pinned, marker-based synthetic data seeder and matching cleanup command for `obbs_demo`; both refuse production and never target `obbs`.
+- Include role-based demo accounts, reconciled per-bag blood stock, workflow examples, campaign and appeal scenarios, notifications, audit entries, and informational organ records without enabling clinical matching or logistics.
+- Document the dry-run/apply commands, private local credential file, and guarded cleanup.
+
+Validation: MySQL preflight confirmed `obbs_demo` was absent while application configuration remained on `obbs`. Dry run and seed passed; 19 accounts' local credentials matched stored hashes without printing them, API health connected to `obbs_demo`, and rerun was an idempotent no-op. Stock, references, appointment/donation consistency, no-target appeal effects, and disabled organ/logistics checks passed. No emails or live Geoapify requests were made.
+
+## 2026-10-21 — Demo Dashboard and Workflow Verification
+
+- Document a process-local PowerShell setup for browsing `obbs_demo` while keeping SMTP and Geoapify disabled.
+- Verify seeded donor, recipient, hospital and manager dashboard sections, low-stock display, recipient blood/organ requests, donor pledge, hospital workflow views and manager audit activity without performing workflow writes.
+
+Validation: lint/build passed; unit 72/72, API 75/75 and browser/security 15/15 passed. API and browser suites used the same confirmed-absent disposable `obbs_test_demo_e2e_20261021_01` database serially and removed it after each run. Four demo roles loaded 21 dashboard sections with no page or API errors; only expected login audit entries were added. The demo's 49 available bags still reconcile with stock, organ evaluation/matching and transport remain disabled, and no email or live Geoapify call occurred.
+
+## 2026-10-21 — Logistics Browser Verification
+
+- Keep the Leaflet transport map mounted while route data changes; replace only its road or clearly labelled straight-line overlay.
+- Add browser verification for the route refresh from cached road data to the unavailable-provider fallback without map runtime errors or workflow changes.
+
+Validation: existing-config MySQL and read-only API health checks passed. API tests passed (75/75) and browser checks passed (15/15) against disposable `obbs_test_*` databases. Lint and build passed. SMTP and live Geoapify were not used; `obbs` was not modified. Clinical evaluation and organ matching remain disabled.
+
 ## 2026-10-20 — SMTP Safety and Logistics Verification
 
 - Validate SMTP host, port and complete authentication settings; require STARTTLS or implicit TLS, set connection timeouts, and keep provider errors out of client responses/logs.

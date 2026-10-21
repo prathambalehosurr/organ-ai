@@ -24,6 +24,7 @@ export default function OrganTransportMap({
     const { t } = useI18n();
     const mapContainerRef = useRef(null);
     const mapInstanceRef = useRef(null);
+    const routeLayerRef = useRef(null);
 
     const isAvailable = route?.status === 'available' && Number.isFinite(route?.distance_meters) && Number.isFinite(route?.duration_seconds);
     const distanceKm = isAvailable ? (route.distance_meters / 1000).toFixed(1) : null;
@@ -81,10 +82,27 @@ export default function OrganTransportMap({
             markers.push(destMarker);
         }
 
-        // Render road route geometry if available from Geoapify
+        return () => {
+            if (mapInstanceRef.current) {
+                mapInstanceRef.current.remove();
+                mapInstanceRef.current = null;
+                routeLayerRef.current = null;
+            }
+        };
+    }, [origin?.latitude, origin?.longitude, origin?.name, destination?.latitude, destination?.longitude, destination?.name, t]);
+
+    useEffect(() => {
+        const map = mapInstanceRef.current;
+        if (!map) return;
+
+        if (routeLayerRef.current) {
+            map.removeLayer(routeLayerRef.current);
+            routeLayerRef.current = null;
+        }
+
         if (isAvailable && route.geometry) {
             try {
-                const geoJsonLayer = L.geoJSON(route.geometry, {
+                const routeLayer = L.geoJSON(route.geometry, {
                     style: {
                         color: '#0284c7',
                         weight: 5,
@@ -93,35 +111,29 @@ export default function OrganTransportMap({
                         lineCap: 'round',
                     },
                 }).addTo(map);
-                map.fitBounds(geoJsonLayer.getBounds(), { padding: [35, 35] });
+                routeLayerRef.current = routeLayer;
+                map.fitBounds(routeLayer.getBounds(), { padding: [35, 35] });
             } catch {
-                if (markers.length > 0) {
-                    const group = L.featureGroup(markers);
-                    map.fitBounds(group.getBounds(), { padding: [40, 40] });
-                }
+                // Invalid provider geometry leaves the centre markers visible without drawing a false route.
             }
-        } else if (validOrigin && validDest) {
-            // Safe fallback line: draw dashed straight line, clearly annotated
+        } else if (origin && destination && Number.isFinite(origin.latitude) && Number.isFinite(origin.longitude) &&
+            Number.isFinite(destination.latitude) && Number.isFinite(destination.longitude)) {
             const straightLine = L.polyline(
                 [[origin.latitude, origin.longitude], [destination.latitude, destination.longitude]],
-                {
-                    color: '#94a3b8',
-                    weight: 2,
-                    dashArray: '6, 8',
-                    opacity: 0.7,
-                }
+                { color: '#94a3b8', weight: 2, dashArray: '6, 8', opacity: 0.7 }
             ).addTo(map);
             straightLine.bindPopup(t('Approximate straight-line indication only; road geometry unavailable.'));
+            routeLayerRef.current = straightLine;
             map.fitBounds(straightLine.getBounds(), { padding: [40, 40] });
         }
 
         return () => {
-            if (mapInstanceRef.current) {
-                mapInstanceRef.current.remove();
-                mapInstanceRef.current = null;
+            if (routeLayerRef.current && mapInstanceRef.current === map) {
+                map.removeLayer(routeLayerRef.current);
+                routeLayerRef.current = null;
             }
         };
-    }, [origin, destination, route, isAvailable, t]);
+    }, [origin?.latitude, origin?.longitude, destination?.latitude, destination?.longitude, route, isAvailable, t]);
 
     return (
         <div className="stack" style={{ gap: '0.85rem' }}>

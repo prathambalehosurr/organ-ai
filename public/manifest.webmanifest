@@ -1,7 +1,7 @@
 {
-  "name": "Karnataka Blood Bank & Organ Donation Platform",
-  "short_name": "Karnataka Blood & Organ",
-  "description": "Blood and organ donors, recipients, hospitals and blood banks in Karnataka, in one system.",
+  "name": "Organ AI — Blood & Organ Donation Platform",
+  "short_name": "Organ AI",
+  "description": "Organ AI connects blood and organ donors, recipients, hospitals and blood banks across Karnataka.",
   "id": "/",
   "start_url": "/dashboard",
   "scope": "/",

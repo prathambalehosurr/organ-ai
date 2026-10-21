@@ -4,3 +4,7 @@ dist/
 *.log
 .DS_Store
 .local/
+obbs_demo*.sql
+*.sql.gz
+*.dump
+*.backup

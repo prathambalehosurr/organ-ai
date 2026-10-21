@@ -27,7 +27,7 @@ export default function Logo({ to = '/', light = false, tagline = false, size = 
         <Link to={to} className={light ? 'logo logo-light' : 'logo'} onClick={onClick}>
             <LogoMark size={size} />
             <span className="logo-words">
-                <span className="logo-name">{t('Karnataka Blood & Organ Bank')}</span>
+                <span className="logo-name">Organ AI</span>
                 {tagline && <span className="logo-tagline">{t('Blood & Organ Donation Platform')}</span>}
             </span>
         </Link>

@@ -30,7 +30,7 @@ export function downloadDonorCard(card) {
   @media print { body { background: none; } .card { margin: 0; } }
 </style></head>
 <body><div class="card">
-  <div class="top"><span>${escape(t('Online Blood Banking System'))}</span><span>${escape(t('Blood donor card'))}</span></div>
+  <div class="top"><span>Organ AI</span><span>${escape(t('Blood donor card'))}</span></div>
   <div class="name">${escape(card.name)}</div>
   <div class="number">${escape(card.donorNumber)}</div>
   <div class="group"><strong>${escape(card.blood_type || '–')}</strong><span>${escape(confirmed)}</span></div>
