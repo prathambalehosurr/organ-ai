@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { formatDateTime } from '../constants.js';
@@ -25,10 +25,11 @@ export default function OrganTransportMap({
     const mapContainerRef = useRef(null);
     const mapInstanceRef = useRef(null);
     const routeLayerRef = useRef(null);
+    const [tilesFailed, setTilesFailed] = useState(false);
 
     const isAvailable = route?.status === 'available' && Number.isFinite(route?.distance_meters) && Number.isFinite(route?.duration_seconds);
-    const distanceKm = isAvailable ? (route.distance_meters / 1000).toFixed(1) : null;
-    const durationMin = isAvailable ? Math.ceil(route.duration_seconds / 60) : null;
+    const distanceKm = isAvailable ? (route.distance_meters / 1000).toFixed(3) : null;
+    const durationMin = isAvailable ? Math.floor(route.duration_seconds / 60) : null;
     const straightLineKm = Number.isFinite(straightLineMeters) ? (straightLineMeters / 1000).toFixed(1) : null;
 
     useEffect(() => {
@@ -44,6 +45,7 @@ export default function OrganTransportMap({
         const validDest = destination && Number.isFinite(destination.latitude) && Number.isFinite(destination.longitude);
 
         if (!validOrigin && !validDest) return;
+        setTilesFailed(false);
 
         const defaultCenter = validOrigin
             ? [origin.latitude, origin.longitude]
@@ -57,10 +59,11 @@ export default function OrganTransportMap({
         mapInstanceRef.current = map;
 
         // Geoapify & OpenStreetMap attribution
-        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
             maxZoom: 19,
             attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>',
         }).addTo(map);
+        tiles.on('tileerror', () => setTilesFailed(true));
 
         const markers = [];
 
@@ -150,6 +153,12 @@ export default function OrganTransportMap({
                 }}
             />
 
+            {tilesFailed && (
+                <div role="status" className="muted small">
+                    Some street map tiles could not be loaded. Route details and map controls remain available.
+                </div>
+            )}
+
             {/* Road Routing Status & Metrics */}
             {isAvailable ? (
                 <div style={{
@@ -167,7 +176,7 @@ export default function OrganTransportMap({
                     </div>
                     <div>
                         <div className="muted small">{t('Estimated Road Duration')}</div>
-                        <div style={{ fontSize: '1.2rem', fontWeight: 600 }}>{durationMin} min {t('estimated')}</div>
+                        <div style={{ fontSize: '1.2rem', fontWeight: 600 }}>{durationMin} min {route.duration_seconds % 60} sec {t('estimated')}</div>
                     </div>
                     <div>
                         <div className="muted small">{t('Routing Provider')}</div>
