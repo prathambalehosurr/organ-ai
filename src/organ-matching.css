@@ -1,6 +1,8 @@
 /* ---------- Organ Matching Healthcare UI ---------- */
 .badge-verified { background: var(--green-soft); color: var(--green); }
 .badge-unverified { background: var(--amber-soft); color: var(--amber); }
+.badge-needsreview { background: #fff3cd; color: #856404; font-weight: 600; }
+.badge-logisticsonly { background: #e2e3e5; color: #383d41; font-weight: 500; }
 
 .matching-safety-banner {
     display: flex;

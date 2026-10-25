@@ -8,6 +8,7 @@ import { useAction, useApi } from '../hooks.js';
 import { useI18n } from '../i18n.jsx';
 import OrganTransportSection from './OrganTransportSection.jsx';
 import OrganTransportMap from './OrganTransportMap.jsx';
+import ClinicalAssessmentSection from './ClinicalAssessmentSection.jsx';
 import '../organ-matching.css';
 
 const ORGANS = ['corneas', 'kidneys', 'liver', 'heart', 'lungs', 'pancreas', 'tissues'];
@@ -131,6 +132,14 @@ export default function OrganMatching() {
                 </button>
                 <button
                     type="button"
+                    className={`matching-subtab-btn ${subTab === 'clinical' ? 'active' : ''}`}
+                    onClick={() => setSubTab('clinical')}
+                >
+                    <Icon name="clipboard" size={17} />
+                    <span>{t('Clinical Assessments')}</span>
+                </button>
+                <button
+                    type="button"
                     className={`matching-subtab-btn ${subTab === 'transports' ? 'active' : ''}`}
                     onClick={() => setSubTab('transports')}
                 >
@@ -141,6 +150,8 @@ export default function OrganMatching() {
 
             {subTab === 'transports' ? (
                 <OrganTransportSection />
+            ) : subTab === 'clinical' ? (
+                <ClinicalAssessmentSection />
             ) : (
                 <>
                 {/* Clinical Safety Banner */}
@@ -432,15 +443,56 @@ export default function OrganMatching() {
                     <Card title={t('Evaluation #{id}', { id: evaluationId })}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem', paddingBottom: '0.75rem', borderBottom: '1px solid var(--line)' }}>
                             <div>
-                                <span style={{ fontWeight: '700', fontSize: '1rem' }}>{t(evaluation.notice)}</span>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.35rem', flexWrap: 'wrap' }}>
+                                    <span style={{ fontWeight: '700', fontSize: '1.05rem' }}>
+                                        {t('Request')} #{evaluation.request_id} · {t(evaluation.organ_type)}
+                                    </span>
+                                    {evaluation.clinical_outcome ? (
+                                        <Badge value={evaluation.clinical_outcome.toLowerCase()}>
+                                            {t(evaluation.clinical_outcome.replace(/_/g, ' '))}
+                                        </Badge>
+                                    ) : (
+                                        <Badge value="needs_review">{t('Clinical review required')}</Badge>
+                                    )}
+                                    <Badge value="logistics_only">{t('Logistics only')}</Badge>
+                                </div>
+                                <div className="muted small">
+                                    {t('Notice')}: <strong>{t(evaluation.notice)}</strong>
+                                </div>
                                 <div className="muted small" style={{ marginTop: '0.2rem' }}>
                                     {t('Rule set')}: <code>{evaluation.rule_set?.rule_version}</code> · {t('Approval')}: <Badge value={evaluation.rule_set?.approval_status || 'disabled'}>{t(evaluation.rule_set?.approval_status || 'disabled')}</Badge>
                                 </div>
                             </div>
                         </div>
-                        <p className="muted small">
-                            {t('Routing order uses successful road ETA first, road distance second, and centre ID as the deterministic tie-breaker. Unknown routes are not ranked.')}
-                        </p>
+
+                        {/* Clinical Review Reasons & Evidence Gates */}
+                        {evaluation.clinical_explanations && evaluation.clinical_explanations.length > 0 && (
+                            <div className="matching-safety-banner" style={{ marginBottom: '1rem', padding: '0.75rem 1rem', borderColor: 'var(--amber, #f59e0b)' }}>
+                                <div className="matching-safety-content">
+                                    <div style={{ fontWeight: '600', fontSize: '0.88rem', color: 'var(--text)' }}>
+                                        🩺 {t('Clinical review requirements & missing evidence')}:
+                                    </div>
+                                    <ul style={{ margin: '0.35rem 0 0 1.25rem', padding: 0, fontSize: '0.84rem' }}>
+                                        {evaluation.clinical_explanations.map((issue, idx) => (
+                                            <li key={idx} style={{ marginTop: '0.2rem' }}>
+                                                <strong>{issue.code}</strong>: {t(issue.message)}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            </div>
+                        )}
+
+                        <div className="matching-safety-banner" style={{ marginBottom: '1rem', padding: '0.75rem 1rem' }}>
+                            <div className="matching-safety-content">
+                                <div style={{ fontWeight: '600', fontSize: '0.88rem', color: 'var(--text)' }}>
+                                    ⚠️ {t('Route ranking is not clinical matching')}
+                                </div>
+                                <div className="muted small" style={{ marginTop: '0.2rem' }}>
+                                    {t('Hospital candidates below are ranked solely by driving distance and estimated road transit time. Clinical compatibility (blood typing, crossmatching, HLA compatibility, and medical urgency) remains unverified and requires multidisciplinary medical review.')}
+                                </div>
+                            </div>
+                        </div>
 
                         {/* Candidates List */}
                         <div style={{ marginTop: '1.25rem' }}>
@@ -463,7 +515,7 @@ export default function OrganMatching() {
                                                 <div className="candidate-card-head">
                                                     <div className="candidate-identity">
                                                         {candidate.logistics_rank ? (
-                                                            <div className="candidate-rank-badge" title={t('Logistics rank')}>
+                                                            <div className="candidate-rank-badge" title={t('Nearest authorized centre by road')}>
                                                                 #{candidate.logistics_rank}
                                                             </div>
                                                         ) : (
@@ -474,11 +526,14 @@ export default function OrganMatching() {
                                                         <div>
                                                             <div className="candidate-name">{candidate.centre_name}</div>
                                                             <div className="muted small" style={{ marginTop: '0.15rem' }}>
-                                                                {t('Verified centre and organ service checks passed. Clinical status: unverified.')}
+                                                                {candidate.logistics_rank === 1 ? t('Nearest authorized centre (road travel time)') : t('Authorized transplant centre')} · {t('Clinical status: unverified')}
                                                             </div>
                                                         </div>
                                                     </div>
-                                                    <Badge value={candidate.status} />
+                                                    <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
+                                                        <Badge value="needs_review">{t('Clinical review required')}</Badge>
+                                                        <Badge value="logistics_only">{t('Logistics only')}</Badge>
+                                                    </div>
                                                 </div>
 
                                                 <div className="candidate-metrics">

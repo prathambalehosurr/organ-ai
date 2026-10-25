@@ -66,6 +66,13 @@ export const AUDIT_ACTIONS = {
     'organ.retrieval_event_closed': 'Closed retrieval event {eventId}',
     'organ.transport_authorized': 'Created simulated transport record for request {requestId} from {originName} to {destinationName}',
     'organ.transport_status_changed': 'Recorded simulated transport milestone for request {requestId}: {status}',
+    'organ.donor_assessment_created': 'Recorded clinical donor assessment for event {eventId} ({donorType}, {bloodType})',
+    'organ.donor_assessment_verified': 'Verified clinical donor assessment {assessmentId} for event {eventId}',
+    'organ.recipient_assessment_created': 'Recorded clinical recipient assessment sequence {sequence} for request {requestId}',
+    'organ.recipient_assessment_verified': 'Verified clinical recipient assessment {assessmentId} for request {requestId}',
+    'organ.recipient_assessment_amended': 'Superseded clinical recipient assessment {oldId} with new active assessment {newId} for request {requestId}',
+    'organ.lab_result_created': 'Recorded clinical laboratory result {testName} ({verificationStatus})',
+    'organ.lab_result_verified': 'Verified clinical laboratory result {labResultId}',
 };
 
 // Groups for the manager's filter: each lists the action prefixes it covers.

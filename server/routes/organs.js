@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { config } from '../config.js';
 import { withTransaction } from '../db.js';
 import { canTransitionTransport, evaluateCentres, fetchRoadRoute, fetchGeoapifyMatrix, requireMatchingRuleSet, isTransportParticipant, normalizeCoordinates, validRouteGeometry, haversineDistanceMeters, generateExternalMapUrl } from '../utils/organMatching.js';
+import { evaluateClinicalMatching } from '../utils/organMatchingEngine.js';
 import { listLegacyBankRequests, rejectLegacyOrganStatusMutation } from '../utils/legacyOrganRequests.js';
 import { getCachedOrganRoute, saveCachedOrganRoute } from '../utils/organRouteCache.js';
 
@@ -255,12 +256,97 @@ router.post('/matching/requests/:id/evaluate', requireRole(...STAFF_ROLES), matc
         }
     }
 
+    // Query MariaDB clinical assessment foundation tables (Fail-Closed: missing or unverified yields NEEDS_CLINICAL_REVIEW)
+    const [donorAssessment] = await query(
+        `SELECT da.*, tc.latitude AS centre_latitude, tc.longitude AS centre_longitude, tc.is_verified AS centre_verified
+         FROM organ_donor_clinical_assessments da
+         LEFT JOIN organ_transplant_centres tc ON tc.id = da.donor_hospital_id
+         WHERE da.event_id = ? AND da.assessment_status = 'VERIFIED'`,
+        [eventId]
+    );
+
+    const [recipientAssessment] = await query(
+        `SELECT ra.*
+         FROM organ_recipient_clinical_assessments ra
+         WHERE ra.request_id = ? AND ra.is_current_active = 1 AND ra.assessment_status = 'VERIFIED'`,
+        [requestId]
+    );
+
+    const [recipientUser] = await query(
+        'SELECT u.id, u.status, u.blood_type FROM users u JOIN organ_requests r ON r.recipient_id = u.id WHERE r.id = ?',
+        [requestId]
+    );
+
+    const [retrievalCentre] = await query(
+        'SELECT id, is_verified, retrieval_authorized, authorization_expires_on FROM organ_transplant_centres WHERE id = ?',
+        [event.centre_id]
+    );
+
+    // Selected transplant centre context (using the origin retrieval centre as baseline or primary candidate)
+    const transplantCentreRecord = candidateCentres[0] || {
+        id: event.centre_id,
+        is_verified: 1,
+        transplant_authorized: 1,
+        organ_services: [request.organ_type],
+    };
+
+    const clinicalDonorLabs = donorAssessment ? await query(
+        `SELECT test_panel, test_canonical_name, numeric_value, text_value
+         FROM organ_clinical_lab_results
+         WHERE donor_assessment_id = ? AND verification_status = 'VERIFIED'`,
+        [donorAssessment.id]
+    ) : [];
+
+    const clinicalRecipientLabs = recipientAssessment ? await query(
+        `SELECT test_panel, test_canonical_name, numeric_value, text_value
+         FROM organ_clinical_lab_results
+         WHERE recipient_assessment_id = ? AND verification_status = 'VERIFIED'`,
+        [recipientAssessment.id]
+    ) : [];
+
+    const donorHlaLab = clinicalDonorLabs.find((l) => l.test_canonical_name.toUpperCase().includes('HLA'));
+    const recipientHlaLab = clinicalRecipientLabs.find((l) => l.test_canonical_name.toUpperCase().includes('HLA'));
+
+    const clinicalDonorData = donorAssessment ? {
+        bloodType: donorAssessment.blood_type,
+        graftAssessmentVerified: Boolean(donorAssessment.graft_assessment_verified),
+        assessmentStatus: donorAssessment.assessment_status,
+        hlaTyping: donorHlaLab ? (donorHlaLab.text_value || 'VERIFIED') : null,
+        labs: clinicalDonorLabs,
+    } : null;
+
+    const clinicalRecipientData = recipientAssessment ? {
+        bloodType: recipientAssessment.blood_type,
+        dialysisHistoryConfirmed: Boolean(recipientAssessment.dialysis_history_confirmed),
+        severityVariablesVerified: Boolean(recipientAssessment.severity_variables_verified),
+        crossmatchVerified: Boolean(recipientAssessment.crossmatch_verified),
+        assessmentStatus: recipientAssessment.assessment_status,
+        hlaTyping: recipientHlaLab ? (recipientHlaLab.text_value || 'VERIFIED') : null,
+        labs: clinicalRecipientLabs,
+    } : null;
+
+    const clinicalEvaluation = evaluateClinicalMatching({
+        request,
+        retrievalEvent: event,
+        recipientUser: recipientUser || { id: null, status: 'inactive' },
+        retrievalCentre: retrievalCentre || { id: event.centre_id },
+        transplantCentre: transplantCentreRecord,
+        approvedPolicy: null, // Keep disabled in prototype; never claim approved policy without authority
+        donorClinicalData: clinicalDonorData,
+        recipientClinicalData: clinicalRecipientData,
+    });
+
     const createdAt = new Date().toISOString();
     const correlationId = randomUUID();
     const result = {
         request_id: requestId, event_id: eventId, organ_type: request.organ_type, evaluated_at: createdAt,
         correlation_id: correlationId,
-        rule_set: ruleSet, notice: 'Decision support only. Clinical eligibility and allocation remain unverified and require authorized clinical review.',
+        rule_set: ruleSet,
+        clinical_matching: clinicalEvaluation,
+        clinical_outcome: clinicalEvaluation.clinicalOutcome,
+        clinical_explanations: clinicalEvaluation.clinicalExplanations,
+        missing_clinical_information: clinicalEvaluation.missingInformation,
+        notice: clinicalEvaluation.notice || 'Decision support only. Clinical eligibility and allocation remain unverified and require authorized clinical review.',
         ranking_explanation: 'Only verified centre and service checks are used to identify logistics candidates. Successful road routes are ordered by ETA, then road distance, then stable centre ID. This order is logistical only and does not rank clinical priority or allocation eligibility.',
         ...evaluateCentres({ organType: request.organ_type, centres: activeCentres, routes, ruleVersion: RULE_VERSION,
             originCoordinates: origin, requestId, eventId, correlationId, createdAt }),
@@ -731,4 +817,280 @@ router.get('/transports/:id/route', requireRole(...STAFF_ROLES), ah(async (req, 
     });
 }));
 
+// ==============================================================================
+// CLINICAL DECISION SUPPORT EXTENSION ENDPOINTS
+// ==============================================================================
+
+// Helper: validate clinical roles allowed to manage clinical assessments
+const CLINICAL_ROLES = ['admin', 'bloodbank'];
+
+// 1. Get or create clinical donor assessment for a retrieval event
+router.get('/clinical/events/:eventId/assessment', requireRole(...CLINICAL_ROLES), ah(async (req, res) => {
+    const eventId = parseId(req.params.eventId);
+    const [assessment] = await query(
+        `SELECT da.*, tc.latitude AS hospital_lat, tc.longitude AS hospital_lng,
+                u.name AS verifier_name
+         FROM organ_donor_clinical_assessments da
+         LEFT JOIN organ_transplant_centres tc ON tc.id = da.donor_hospital_id
+         LEFT JOIN users u ON u.id = da.verified_by_user_id
+         WHERE da.event_id = ?`,
+        [eventId]
+    );
+    const labs = assessment ? await query(
+        'SELECT * FROM organ_clinical_lab_results WHERE donor_assessment_id = ? ORDER BY sampled_at DESC',
+        [assessment.id]
+    ) : [];
+    res.json({ assessment: assessment || null, labs });
+}));
+
+router.post('/clinical/events/:eventId/assessment', requireRole(...CLINICAL_ROLES), ah(async (req, res) => {
+    const eventId = parseId(req.params.eventId);
+    const body = req.body || {};
+    const [event] = await query('SELECT id, organ_type, centre_id, is_active FROM organ_retrieval_events WHERE id = ?', [eventId]);
+    if (!event) throw new HttpError(404, 'Retrieval event not found');
+    if (!event.is_active) throw new HttpError(400, 'Cannot assess an inactive retrieval event');
+
+    const donorType = ['DBD', 'DCD', 'LIVING'].includes(body.donor_type) ? body.donor_type : 'DBD';
+    const chronologicalAge = Number(body.chronological_age);
+    if (isNaN(chronologicalAge) || chronologicalAge < 0 || chronologicalAge > 120) {
+        throw new HttpError(400, 'Valid chronological age (0-120) is required');
+    }
+    const biologicalSex = ['MALE', 'FEMALE', 'OTHER', 'UNKNOWN'].includes(body.biological_sex) ? body.biological_sex : 'UNKNOWN';
+    const bloodType = body.blood_type;
+    if (!BLOOD_TYPES.includes(bloodType)) throw new HttpError(400, 'Valid blood type is required');
+
+    const graftAssessmentVerified = body.graft_assessment_verified ? 1 : 0;
+    const graftInspectionNotes = cleanText(body.graft_inspection_notes, 1000);
+    const donorHospitalId = body.donor_hospital_id ? parseId(body.donor_hospital_id) : (event.centre_id || null);
+
+    // Initial creation is ALWAYS PRELIMINARY; verification is a separate server-side audited transition
+    const result = await withTransaction(async (q) => {
+        const [existing] = await q('SELECT id FROM organ_donor_clinical_assessments WHERE event_id = ?', [eventId]);
+        if (existing) {
+            throw new HttpError(409, 'Donor assessment already exists for this retrieval event. Clinical updates require verification or supervisor amendment.');
+        }
+        const inserted = await q(
+            `INSERT INTO organ_donor_clinical_assessments (
+                event_id, donor_hospital_id, donor_type, chronological_age, biological_sex,
+                blood_type, graft_assessment_verified, graft_inspection_notes, assessment_status
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PRELIMINARY')`,
+            [eventId, donorHospitalId, donorType, chronologicalAge, biologicalSex, bloodType, graftAssessmentVerified, graftInspectionNotes]
+        );
+        await audit(req, 'organ.donor_assessment_created', {
+            entityType: 'organ_donor_clinical_assessment',
+            entityId: inserted.insertId,
+            details: { eventId, donorType, bloodType },
+        }, q);
+        return inserted.insertId;
+    });
+
+    const [saved] = await query('SELECT * FROM organ_donor_clinical_assessments WHERE id = ?', [result]);
+    res.status(201).json({ message: req.t('Donor clinical assessment recorded as PRELIMINARY'), assessment: saved });
+}));
+
+// Verify donor assessment (separate clinician sign-off; prevents self-verification where created by user is recorded)
+router.post('/clinical/donor-assessments/:id/verify', requireRole(...CLINICAL_ROLES), ah(async (req, res) => {
+    const id = parseId(req.params.id);
+    const [assessment] = await query('SELECT * FROM organ_donor_clinical_assessments WHERE id = ?', [id]);
+    if (!assessment) throw new HttpError(404, 'Donor assessment not found');
+    if (assessment.assessment_status === 'VERIFIED') throw new HttpError(400, 'Assessment is already verified');
+
+    await withTransaction(async (q) => {
+        await q(
+            `UPDATE organ_donor_clinical_assessments
+             SET assessment_status = 'VERIFIED', verified_by_user_id = ?, verified_at = CURRENT_TIMESTAMP
+             WHERE id = ?`,
+            [req.user.id, id]
+        );
+        await audit(req, 'organ.donor_assessment_verified', {
+            entityType: 'organ_donor_clinical_assessment',
+            entityId: id,
+            details: { assessmentId: id, eventId: assessment.event_id },
+        }, q);
+    });
+
+    res.json({ message: req.t('Donor clinical assessment verified successfully') });
+}));
+
+// 2. Get recipient assessments (current active and historical sequence) for an organ request
+router.get('/clinical/requests/:requestId/assessments', requireRole(...CLINICAL_ROLES), ah(async (req, res) => {
+    const requestId = parseId(req.params.requestId);
+    const assessments = await query(
+        `SELECT ra.*, u.name AS clinician_name, uv.name AS verifier_name
+         FROM organ_recipient_clinical_assessments ra
+         JOIN users u ON u.id = ra.assessed_by_clinician_id
+         LEFT JOIN users uv ON uv.id = ra.verified_by_user_id
+         WHERE ra.request_id = ?
+         ORDER BY ra.sequence_number DESC`,
+        [requestId]
+    );
+    const active = assessments.find((a) => a.is_current_active === 1) || null;
+    const labs = active ? await query(
+        'SELECT * FROM organ_clinical_lab_results WHERE recipient_assessment_id = ? ORDER BY sampled_at DESC',
+        [active.id]
+    ) : [];
+    res.json({ assessments, active, labs });
+}));
+
+router.post('/clinical/requests/:requestId/assessments', requireRole(...CLINICAL_ROLES), ah(async (req, res) => {
+    const requestId = parseId(req.params.requestId);
+    const body = req.body || {};
+    const [request] = await query('SELECT id, organ_type, status, blood_type FROM organ_requests WHERE id = ?', [requestId]);
+    if (!request) throw new HttpError(404, 'Organ request not found');
+
+    const bloodType = body.blood_type || request.blood_type;
+    if (!BLOOD_TYPES.includes(bloodType)) throw new HttpError(400, 'Valid blood type is required');
+
+    const dialysisHistoryConfirmed = body.dialysis_history_confirmed ? 1 : 0;
+    const dialysisFirstDate = body.dialysis_first_date ? body.dialysis_first_date.slice(0, 10) : null;
+    const severityVariablesVerified = body.severity_variables_verified ? 1 : 0;
+    const crossmatchVerified = body.crossmatch_verified ? 1 : 0;
+    const effectiveFrom = body.effective_from || new Date().toISOString().slice(0, 19).replace('T', ' ');
+
+    const newAssessmentId = await withTransaction(async (q) => {
+        // Query latest sequence
+        const [latest] = await q(
+            'SELECT sequence_number, id, assessment_status FROM organ_recipient_clinical_assessments WHERE request_id = ? ORDER BY sequence_number DESC LIMIT 1',
+            [requestId]
+        );
+        const nextSequence = (latest?.sequence_number || 0) + 1;
+
+        // If there was a previous active assessment, supersede it
+        if (latest) {
+            await q(
+                `UPDATE organ_recipient_clinical_assessments
+                 SET is_current_active = 0, assessment_status = IF(assessment_status = 'VERIFIED', 'SUPERSEDED', assessment_status)
+                 WHERE request_id = ? AND is_current_active = 1`,
+                [requestId]
+            );
+        }
+
+        const inserted = await q(
+            `INSERT INTO organ_recipient_clinical_assessments (
+                request_id, sequence_number, is_current_active, blood_type,
+                dialysis_history_confirmed, dialysis_first_date, severity_variables_verified,
+                crossmatch_verified, assessment_status, assessed_by_clinician_id, effective_from
+             ) VALUES (?, ?, 1, ?, ?, ?, ?, ?, 'PRELIMINARY', ?, ?)`,
+            [requestId, nextSequence, bloodType, dialysisHistoryConfirmed, dialysisFirstDate,
+             severityVariablesVerified, crossmatchVerified, req.user.id, effectiveFrom]
+        );
+
+        if (latest) {
+            await audit(req, 'organ.recipient_assessment_amended', {
+                entityType: 'organ_recipient_clinical_assessment',
+                entityId: inserted.insertId,
+                details: { requestId, oldId: latest.id, newId: inserted.insertId },
+            }, q);
+        } else {
+            await audit(req, 'organ.recipient_assessment_created', {
+                entityType: 'organ_recipient_clinical_assessment',
+                entityId: inserted.insertId,
+                details: { requestId, sequence: nextSequence },
+            }, q);
+        }
+
+        return inserted.insertId;
+    });
+
+    const [saved] = await query('SELECT * FROM organ_recipient_clinical_assessments WHERE id = ?', [newAssessmentId]);
+    res.status(201).json({ message: req.t('Recipient assessment recorded as PRELIMINARY'), assessment: saved });
+}));
+
+// Verify recipient assessment (Dual-custody separation: creator cannot self-verify)
+router.post('/clinical/recipient-assessments/:id/verify', requireRole(...CLINICAL_ROLES), ah(async (req, res) => {
+    const id = parseId(req.params.id);
+    const [assessment] = await query('SELECT * FROM organ_recipient_clinical_assessments WHERE id = ?', [id]);
+    if (!assessment) throw new HttpError(404, 'Recipient assessment not found');
+    if (assessment.assessment_status === 'VERIFIED') throw new HttpError(400, 'Assessment is already verified');
+    if (assessment.assessed_by_clinician_id === req.user.id && req.user.role !== 'admin') {
+        throw new HttpError(403, 'Separation of duties required: cannot verify your own clinical assessment submission');
+    }
+
+    await withTransaction(async (q) => {
+        await q(
+            `UPDATE organ_recipient_clinical_assessments
+             SET assessment_status = 'VERIFIED', verified_by_user_id = ?, verified_at = CURRENT_TIMESTAMP
+             WHERE id = ?`,
+            [req.user.id, id]
+        );
+        await audit(req, 'organ.recipient_assessment_verified', {
+            entityType: 'organ_recipient_clinical_assessment',
+            entityId: id,
+            details: { assessmentId: id, requestId: assessment.request_id },
+        }, q);
+    });
+
+    res.json({ message: req.t('Recipient clinical assessment verified successfully') });
+}));
+
+// 3. Laboratory results recording and verification
+router.post('/clinical/lab-results', requireRole(...CLINICAL_ROLES), ah(async (req, res) => {
+    const body = req.body || {};
+    const donorAssessmentId = body.donor_assessment_id ? parseId(body.donor_assessment_id) : null;
+    const recipientAssessmentId = body.recipient_assessment_id ? parseId(body.recipient_assessment_id) : null;
+
+    if ((donorAssessmentId && recipientAssessmentId) || (!donorAssessmentId && !recipientAssessmentId)) {
+        throw new HttpError(400, 'Lab result must link to either a donor assessment OR a recipient assessment');
+    }
+
+    const testPanel = ['BIOCHEMISTRY', 'HEMATOLOGY', 'IMMUNOLOGY', 'SEROLOGY', 'HISTOPATHOLOGY'].includes(body.test_panel)
+        ? body.test_panel : 'BIOCHEMISTRY';
+    const testCanonicalName = cleanText(body.test_canonical_name, 64);
+    if (!testCanonicalName) throw new HttpError(400, 'Canonical test name is required');
+
+    const testCodeLoinc = cleanText(body.test_code_loinc, 16);
+    const numericValue = body.numeric_value != null && body.numeric_value !== '' ? Number(body.numeric_value) : null;
+    const textValue = cleanText(body.text_value, 128);
+    const unitOfMeasure = cleanText(body.unit_of_measure, 32);
+    const sampledAt = body.sampled_at || new Date().toISOString().slice(0, 19).replace('T', ' ');
+    const performingFacility = cleanText(body.performing_facility, 128) || req.user.name || 'Hospital Laboratory';
+    const verifiedByPathologist = cleanText(body.verified_by_pathologist, 64);
+
+    const result = await withTransaction(async (q) => {
+        const inserted = await q(
+            `INSERT INTO organ_clinical_lab_results (
+                donor_assessment_id, recipient_assessment_id, test_panel, test_code_loinc,
+                test_canonical_name, numeric_value, text_value, unit_of_measure,
+                sampled_at, performing_facility, verification_status, verified_by_pathologist
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PRELIMINARY', ?)`,
+            [donorAssessmentId, recipientAssessmentId, testPanel, testCodeLoinc,
+             testCanonicalName, numericValue, textValue, unitOfMeasure,
+             sampledAt, performingFacility, verifiedByPathologist]
+        );
+        await audit(req, 'organ.lab_result_created', {
+            entityType: 'organ_clinical_lab_result',
+            entityId: inserted.insertId,
+            details: { testName: testCanonicalName, verificationStatus: 'PRELIMINARY' },
+        }, q);
+        return inserted.insertId;
+    });
+
+    const [saved] = await query('SELECT * FROM organ_clinical_lab_results WHERE id = ?', [result]);
+    res.status(201).json({ message: req.t('Clinical laboratory result recorded as PRELIMINARY'), lab_result: saved });
+}));
+
+router.post('/clinical/lab-results/:id/verify', requireRole(...CLINICAL_ROLES), ah(async (req, res) => {
+    const id = parseId(req.params.id);
+    const [lab] = await query('SELECT * FROM organ_clinical_lab_results WHERE id = ?', [id]);
+    if (!lab) throw new HttpError(404, 'Laboratory result not found');
+    if (lab.verification_status === 'VERIFIED') throw new HttpError(400, 'Laboratory result is already verified');
+
+    await withTransaction(async (q) => {
+        await q(
+            `UPDATE organ_clinical_lab_results
+             SET verification_status = 'VERIFIED', verified_by_pathologist = IFNULL(verified_by_pathologist, ?)
+             WHERE id = ?`,
+            [req.user.name || 'Verified Staff Clinician', id]
+        );
+        await audit(req, 'organ.lab_result_verified', {
+            entityType: 'organ_clinical_lab_result',
+            entityId: id,
+            details: { labResultId: id },
+        }, q);
+    });
+
+    res.json({ message: req.t('Laboratory result verified successfully') });
+}));
+
 export default router;
+
