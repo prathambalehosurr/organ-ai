@@ -827,6 +827,14 @@ const CLINICAL_ROLES = ['admin', 'bloodbank'];
 // 1. Get or create clinical donor assessment for a retrieval event
 router.get('/clinical/events/:eventId/assessment', requireRole(...CLINICAL_ROLES), ah(async (req, res) => {
     const eventId = parseId(req.params.eventId);
+    const [event] = await query(
+        `SELECT e.id, e.centre_id, c.user_id FROM organ_retrieval_events e
+         JOIN organ_transplant_centres c ON c.id = e.centre_id
+         WHERE e.id = ? AND (? = 'admin' OR c.user_id = ?)`,
+        [eventId, req.user.role, req.user.id]
+    );
+    if (!event) throw new HttpError(404, 'Retrieval event not found or unauthorized');
+
     const [assessment] = await query(
         `SELECT da.*, tc.latitude AS hospital_lat, tc.longitude AS hospital_lng,
                 u.name AS verifier_name
@@ -846,8 +854,13 @@ router.get('/clinical/events/:eventId/assessment', requireRole(...CLINICAL_ROLES
 router.post('/clinical/events/:eventId/assessment', requireRole(...CLINICAL_ROLES), ah(async (req, res) => {
     const eventId = parseId(req.params.eventId);
     const body = req.body || {};
-    const [event] = await query('SELECT id, organ_type, centre_id, is_active FROM organ_retrieval_events WHERE id = ?', [eventId]);
-    if (!event) throw new HttpError(404, 'Retrieval event not found');
+    const [event] = await query(
+        `SELECT e.id, e.organ_type, e.centre_id, e.is_active FROM organ_retrieval_events e
+         JOIN organ_transplant_centres c ON c.id = e.centre_id
+         WHERE e.id = ? AND (? = 'admin' OR c.user_id = ?)`,
+        [eventId, req.user.role, req.user.id]
+    );
+    if (!event) throw new HttpError(404, 'Retrieval event not found or unauthorized');
     if (!event.is_active) throw new HttpError(400, 'Cannot assess an inactive retrieval event');
 
     const donorType = ['DBD', 'DCD', 'LIVING'].includes(body.donor_type) ? body.donor_type : 'DBD';
@@ -891,8 +904,14 @@ router.post('/clinical/events/:eventId/assessment', requireRole(...CLINICAL_ROLE
 // Verify donor assessment (separate clinician sign-off; prevents self-verification where created by user is recorded)
 router.post('/clinical/donor-assessments/:id/verify', requireRole(...CLINICAL_ROLES), ah(async (req, res) => {
     const id = parseId(req.params.id);
-    const [assessment] = await query('SELECT * FROM organ_donor_clinical_assessments WHERE id = ?', [id]);
-    if (!assessment) throw new HttpError(404, 'Donor assessment not found');
+    const [assessment] = await query(
+        `SELECT da.*, e.centre_id, c.user_id FROM organ_donor_clinical_assessments da
+         JOIN organ_retrieval_events e ON e.id = da.event_id
+         JOIN organ_transplant_centres c ON c.id = e.centre_id
+         WHERE da.id = ? AND (? = 'admin' OR c.user_id = ?)`,
+        [id, req.user.role, req.user.id]
+    );
+    if (!assessment) throw new HttpError(404, 'Donor assessment not found or unauthorized');
     if (assessment.assessment_status === 'VERIFIED') throw new HttpError(400, 'Assessment is already verified');
 
     await withTransaction(async (q) => {
@@ -915,6 +934,13 @@ router.post('/clinical/donor-assessments/:id/verify', requireRole(...CLINICAL_RO
 // 2. Get recipient assessments (current active and historical sequence) for an organ request
 router.get('/clinical/requests/:requestId/assessments', requireRole(...CLINICAL_ROLES), ah(async (req, res) => {
     const requestId = parseId(req.params.requestId);
+    const legacyRequestFilter = await legacyRequestPredicate();
+    const [reqAllowed] = await query(
+        `SELECT id FROM organ_requests WHERE id = ? AND (? = 'admin' OR ${legacyRequestFilter})`,
+        [requestId, req.user.role]
+    );
+    if (!reqAllowed) throw new HttpError(404, 'Organ request not found or unauthorized');
+
     const assessments = await query(
         `SELECT ra.*, u.name AS clinician_name, uv.name AS verifier_name
          FROM organ_recipient_clinical_assessments ra
@@ -935,8 +961,12 @@ router.get('/clinical/requests/:requestId/assessments', requireRole(...CLINICAL_
 router.post('/clinical/requests/:requestId/assessments', requireRole(...CLINICAL_ROLES), ah(async (req, res) => {
     const requestId = parseId(req.params.requestId);
     const body = req.body || {};
-    const [request] = await query('SELECT id, organ_type, status, blood_type FROM organ_requests WHERE id = ?', [requestId]);
-    if (!request) throw new HttpError(404, 'Organ request not found');
+    const legacyRequestFilter = await legacyRequestPredicate();
+    const [request] = await query(
+        `SELECT id, organ_type, status, blood_type FROM organ_requests WHERE id = ? AND (? = 'admin' OR ${legacyRequestFilter})`,
+        [requestId, req.user.role]
+    );
+    if (!request) throw new HttpError(404, 'Organ request not found or unauthorized');
 
     const bloodType = body.blood_type || request.blood_type;
     if (!BLOOD_TYPES.includes(bloodType)) throw new HttpError(400, 'Valid blood type is required');
@@ -999,8 +1029,14 @@ router.post('/clinical/requests/:requestId/assessments', requireRole(...CLINICAL
 // Verify recipient assessment (Dual-custody separation: creator cannot self-verify)
 router.post('/clinical/recipient-assessments/:id/verify', requireRole(...CLINICAL_ROLES), ah(async (req, res) => {
     const id = parseId(req.params.id);
-    const [assessment] = await query('SELECT * FROM organ_recipient_clinical_assessments WHERE id = ?', [id]);
-    if (!assessment) throw new HttpError(404, 'Recipient assessment not found');
+    const legacyRequestFilter = await legacyRequestPredicate('r');
+    const [assessment] = await query(
+        `SELECT ra.* FROM organ_recipient_clinical_assessments ra
+         JOIN organ_requests r ON r.id = ra.request_id
+         WHERE ra.id = ? AND (? = 'admin' OR ${legacyRequestFilter})`,
+        [id, req.user.role]
+    );
+    if (!assessment) throw new HttpError(404, 'Recipient assessment not found or unauthorized');
     if (assessment.assessment_status === 'VERIFIED') throw new HttpError(400, 'Assessment is already verified');
     if (assessment.assessed_by_clinician_id === req.user.id && req.user.role !== 'admin') {
         throw new HttpError(403, 'Separation of duties required: cannot verify your own clinical assessment submission');
@@ -1031,6 +1067,26 @@ router.post('/clinical/lab-results', requireRole(...CLINICAL_ROLES), ah(async (r
 
     if ((donorAssessmentId && recipientAssessmentId) || (!donorAssessmentId && !recipientAssessmentId)) {
         throw new HttpError(400, 'Lab result must link to either a donor assessment OR a recipient assessment');
+    }
+
+    if (donorAssessmentId) {
+        const [donor] = await query(
+            `SELECT da.id FROM organ_donor_clinical_assessments da
+             JOIN organ_retrieval_events e ON e.id = da.event_id
+             JOIN organ_transplant_centres c ON c.id = e.centre_id
+             WHERE da.id = ? AND (? = 'admin' OR c.user_id = ?)`,
+            [donorAssessmentId, req.user.role, req.user.id]
+        );
+        if (!donor) throw new HttpError(404, 'Parent donor assessment not found or unauthorized');
+    } else {
+        const legacyRequestFilter = await legacyRequestPredicate('r');
+        const [recipient] = await query(
+            `SELECT ra.id FROM organ_recipient_clinical_assessments ra
+             JOIN organ_requests r ON r.id = ra.request_id
+             WHERE ra.id = ? AND (? = 'admin' OR ${legacyRequestFilter})`,
+            [recipientAssessmentId, req.user.role]
+        );
+        if (!recipient) throw new HttpError(404, 'Parent recipient assessment not found or unauthorized');
     }
 
     const testPanel = ['BIOCHEMISTRY', 'HEMATOLOGY', 'IMMUNOLOGY', 'SEROLOGY', 'HISTOPATHOLOGY'].includes(body.test_panel)
@@ -1071,8 +1127,18 @@ router.post('/clinical/lab-results', requireRole(...CLINICAL_ROLES), ah(async (r
 
 router.post('/clinical/lab-results/:id/verify', requireRole(...CLINICAL_ROLES), ah(async (req, res) => {
     const id = parseId(req.params.id);
-    const [lab] = await query('SELECT * FROM organ_clinical_lab_results WHERE id = ?', [id]);
-    if (!lab) throw new HttpError(404, 'Laboratory result not found');
+    const legacyRequestFilter = await legacyRequestPredicate('r');
+    const [lab] = await query(
+        `SELECT l.* FROM organ_clinical_lab_results l
+         LEFT JOIN organ_donor_clinical_assessments da ON da.id = l.donor_assessment_id
+         LEFT JOIN organ_retrieval_events e ON e.id = da.event_id
+         LEFT JOIN organ_transplant_centres c ON c.id = e.centre_id
+         LEFT JOIN organ_recipient_clinical_assessments ra ON ra.id = l.recipient_assessment_id
+         LEFT JOIN organ_requests r ON r.id = ra.request_id
+         WHERE l.id = ? AND (? = 'admin' OR c.user_id = ? OR ${legacyRequestFilter})`,
+        [id, req.user.role, req.user.id]
+    );
+    if (!lab) throw new HttpError(404, 'Laboratory result not found or unauthorized');
     if (lab.verification_status === 'VERIFIED') throw new HttpError(400, 'Laboratory result is already verified');
 
     await withTransaction(async (q) => {
