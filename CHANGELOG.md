@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-10-25 — macOS / MySQL 8 Migration Compatibility Fix
+
+- Update `0002_create_clinical_decision_support_foundation.sql` child foreign keys (`fk_lab_donor_assessment`, `fk_lab_recipient_assessment`) in table `organ_clinical_lab_results` to use `ON UPDATE RESTRICT` instead of `ON UPDATE CASCADE`, resolving MySQL 8 error 3823 where check constraints cannot reference foreign key columns with cascade actions.
+- Verify Apple Silicon macOS environment: dependencies installed, database initialized, all migrations applied, and full test suite passing.
+
+Validation: 193 unit tests passed (`npm run test:unit` in `server/`); frontend `npm run lint` (0 errors) and `npm run build` passed.
+
 ## 2026-10-24 — Local Demo Login Origin
 
 - Allow the configured local development origin and its `localhost`/`127.0.0.1` loopback alias; production origin checks remain exact.

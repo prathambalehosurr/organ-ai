@@ -146,11 +146,11 @@ CREATE TABLE IF NOT EXISTS organ_clinical_lab_results (
     -- Child foreign keys with RESTRICT to preserve laboratory audit history
     CONSTRAINT fk_lab_donor_assessment 
         FOREIGN KEY (donor_assessment_id) REFERENCES organ_donor_clinical_assessments (id) 
-        ON DELETE RESTRICT ON UPDATE CASCADE,
+        ON DELETE RESTRICT ON UPDATE RESTRICT,
 
     CONSTRAINT fk_lab_recipient_assessment 
         FOREIGN KEY (recipient_assessment_id) REFERENCES organ_recipient_clinical_assessments (id) 
-        ON DELETE RESTRICT ON UPDATE CASCADE,
+        ON DELETE RESTRICT ON UPDATE RESTRICT,
 
     INDEX idx_lab_donor_lookup (donor_assessment_id, test_canonical_name, sampled_at),
     INDEX idx_lab_recipient_lookup (recipient_assessment_id, test_canonical_name, sampled_at),
