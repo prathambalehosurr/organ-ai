@@ -75,7 +75,7 @@ export default function OrganTransportSection({ initialRequestId = null, onTrans
         const res = await statusAction.run(() =>
             api(`/organs/transports/${selectedTransportId}/status`, {
                 method: 'PATCH',
-                body: statusUpdate,
+                body: { ...statusUpdate, expected_status: selectedTransport.status },
             })
         );
         if (res) {
@@ -91,24 +91,27 @@ export default function OrganTransportSection({ initialRequestId = null, onTrans
     const getStatusBadge = (status) => {
         switch (status) {
             case 'delivered':
-                return <Badge value="approved">{t('Delivered')}</Badge>;
+                return <Badge value="approved">{t('Simulated delivery status')}</Badge>;
             case 'in_transit':
-                return <Badge value="warn">{t('In Transit')}</Badge>;
+                return <Badge value="warn">{t('Simulated in-transit status')}</Badge>;
             case 'cancelled':
-                return <Badge value="bad">{t('Cancelled')}</Badge>;
+                return <Badge value="bad">{t('Simulated cancelled status')}</Badge>;
             default:
-                return <Badge value="pending">{t('Authorized')}</Badge>;
+                return <Badge value="pending">{t('Simulated authorization record')}</Badge>;
         }
     };
 
     return (
         <div className="stack" style={{ gap: '1.25rem' }}>
-            <Card title={t('Organ Transport Routing & Road Transit')}>
+            <Card title={t('Simulated transport records & demo routing')}>
                 <p>
-                    {t('Transport dispatch and route navigation between verified retrieval and transplant hospitals. Road route calculation is powered by Geoapify.')}
+                    {t('This workspace stores simulated transport records and displays demo road routes between verified centres. It does not book or dispatch real transport.')}
                 </p>
                 <p className="muted small">
-                    {t('Clinical allocation and organ request approval remain separate from route computation. Fetching road routes never changes request status.')}
+                    {t('Clinical allocation and organ request status are separate. A Geoapify driving-time estimate is not an actual transport duration or clinical time limit.')}
+                </p>
+                <p className="muted small">
+                    {t('Historical approved or matched request labels are not evidence of clinical approval, organ allocation, or authorization.')}
                 </p>
             </Card>
 
@@ -117,18 +120,18 @@ export default function OrganTransportSection({ initialRequestId = null, onTrans
 
             {/* Authorize Transport Form */}
             {eligibleRequests.length > 0 && (
-                <Card title={t('Authorize Organ Transport')}>
+                <Card title={t('Create simulated transport record')}>
                     {!showAuthorizeForm ? (
                         <button
                             type="button"
                             className="btn btn-primary btn-sm"
                             onClick={() => setShowAuthorizeForm(true)}
                         >
-                            + {t('Authorize Transport for Approved Organ')}
+                            + {t('Create demo record for an existing request')}
                         </button>
                     ) : (
                         <form onSubmit={handleAuthorizeSubmit} className="form-grid">
-                            <Field label={t('Approved Organ Request')}>
+                            <Field label={t('Request with an existing approved or matched historical status')}>
                                 <select
                                     required
                                     value={newAuth.request_id}
@@ -143,7 +146,7 @@ export default function OrganTransportSection({ initialRequestId = null, onTrans
                                 </select>
                             </Field>
 
-                            <Field label={t('Origin Hospital (Retrieval Centre)')}>
+                            <Field label={t('Demo origin hospital (retrieval centre)')}>
                                 <select
                                     required
                                     value={newAuth.origin_centre_id}
@@ -158,7 +161,7 @@ export default function OrganTransportSection({ initialRequestId = null, onTrans
                                 </select>
                             </Field>
 
-                            <Field label={t('Destination Hospital (Transplant Centre)')}>
+                            <Field label={t('Demo destination hospital (transplant centre)')}>
                                 <select
                                     required
                                     value={newAuth.destination_centre_id}
@@ -173,18 +176,18 @@ export default function OrganTransportSection({ initialRequestId = null, onTrans
                                 </select>
                             </Field>
 
-                            <Field label={t('Transport Authorization Notes')}>
+                            <Field label={t('Simulated record notes')}>
                                 <input
                                     maxLength="500"
                                     value={newAuth.notes}
                                     onChange={(e) => setNewAuth({ ...newAuth, notes: e.target.value })}
-                                    placeholder={t('e.g. Clinical transport authorized, green corridor requested')}
+                                    placeholder={t('Demo note only; no clinical authorization or transport is performed')}
                                 />
                             </Field>
 
                             <div style={{ display: 'flex', gap: '0.5rem', gridColumn: '1 / -1' }}>
                                 <button type="submit" className="btn btn-primary" disabled={authorizeAction.busy}>
-                                    {authorizeAction.busy ? t('Authorizing…') : t('Confirm Transport Authorization')}
+                                    {authorizeAction.busy ? t('Saving demo record…') : t('Save simulated transport record')}
                                 </button>
                                 <button type="button" className="btn btn-ghost" onClick={() => setShowAuthorizeForm(false)}>
                                     {t('Cancel')}
@@ -196,14 +199,13 @@ export default function OrganTransportSection({ initialRequestId = null, onTrans
             )}
 
             {/* List of Authorized Transports */}
-            <Card title={`${t('Authorized Organ Transports')} (${transports.length})`}>
+            <Card title={`${t('Simulated transport records')} (${transports.length})`}>
                 {transportsApi.loading ? (
                     <Loading />
                 ) : !transports.length ? (
-                    <Empty message={t('No organ transports authorized yet.')} />
+                    <Empty>{t('No simulated transport records yet.')}</Empty>
                 ) : (
                     <TableWrap>
-                        <table>
                             <thead>
                                 <tr>
                                     <th>{t('Transport ID')}</th>
@@ -211,7 +213,7 @@ export default function OrganTransportSection({ initialRequestId = null, onTrans
                                     <th>{t('Origin Hospital')}</th>
                                     <th>{t('Destination Hospital')}</th>
                                     <th>{t('Status')}</th>
-                                    <th>{t('Authorized At')}</th>
+                                    <th>{t('Record created at')}</th>
                                     <th>{t('Actions')}</th>
                                 </tr>
                             </thead>
@@ -250,21 +252,22 @@ export default function OrganTransportSection({ initialRequestId = null, onTrans
                                     </tr>
                                 ))}
                             </tbody>
-                        </table>
                     </TableWrap>
                 )}
             </Card>
 
             {/* Selected Transport Route & Transit Map */}
             {selectedTransport && (
-                <Card title={`${t('Road Route & Transit Details')} - #${selectedTransport.id}`}>
+                <Card title={`${t('Demo route & simulated record details')} - #${selectedTransport.id}`}>
+                    <p role="note" className="muted small">{t('This is simulated history only. It does not confirm that transport was authorized, dispatched, or delivered in the real world.')}</p>
+                    <Alert message={routeAction.message} />
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
                         <div>
                             <span style={{ fontSize: '1.1rem', fontWeight: 600 }}>
                                 {selectedTransport.origin_name} &rarr; {selectedTransport.destination_name}
                             </span>
-                            <div className="muted small">
-                                {t('Organ')}: {t(selectedTransport.organ_type)} · {t('Request')} #{selectedTransport.request_id} · {t('Authorized by')}: {selectedTransport.authorizer_name}
+                    <div className="muted small">
+                                {t('Organ')}: {t(selectedTransport.organ_type)} · {t('Request')} #{selectedTransport.request_id} · {t('Record created by')}: {selectedTransport.authorizer_name}
                             </div>
                         </div>
                         <div>
@@ -295,7 +298,7 @@ export default function OrganTransportSection({ initialRequestId = null, onTrans
                     {/* Status Transition Actions */}
                     {['authorized', 'in_transit'].includes(selectedTransport.status) && (
                         <div style={{ marginTop: '1.5rem', background: 'var(--surface-sunken, #f8f6f5)', padding: '1rem', borderRadius: '8px', border: '1px solid var(--border, #e5e0dc)' }}>
-                            <h4>{t('Update Transport Status')}</h4>
+                    <h4>{t('Record simulated transport milestone')}</h4>
                             <form onSubmit={handleStatusTransition} className="form-grid" style={{ marginTop: '0.5rem' }}>
                                 <Field label={t('Next Status')}>
                                     <select
@@ -304,31 +307,31 @@ export default function OrganTransportSection({ initialRequestId = null, onTrans
                                     >
                                         {selectedTransport.status === 'authorized' && (
                                             <>
-                                                <option value="in_transit">{t('In Transit (Ambulance Dispatched)')}</option>
-                                                <option value="cancelled">{t('Cancelled')}</option>
+                                                <option value="in_transit">{t('Simulated in-transit status')}</option>
+                                                <option value="cancelled">{t('Simulated cancelled status')}</option>
                                             </>
                                         )}
                                         {selectedTransport.status === 'in_transit' && (
                                             <>
-                                                <option value="delivered">{t('Delivered (Received at Transplant Hospital)')}</option>
-                                                <option value="cancelled">{t('Cancelled')}</option>
+                                                <option value="delivered">{t('Simulated delivery status')}</option>
+                                                <option value="cancelled">{t('Simulated cancelled status')}</option>
                                             </>
                                         )}
                                     </select>
                                 </Field>
 
-                                <Field label={t('Transit Milestone Notes')}>
+                                <Field label={t('Demo milestone notes')}>
                                     <input
                                         maxLength="500"
                                         value={statusUpdate.notes}
                                         onChange={(e) => setStatusUpdate({ ...statusUpdate, notes: e.target.value })}
-                                        placeholder={t('e.g. Dispatched with ice box; cold ischemia timer active')}
+                                        placeholder={t('Demo note only; do not record a real dispatch, delivery, or clinical time limit')}
                                     />
                                 </Field>
 
                                 <div style={{ display: 'flex', alignItems: 'flex-end' }}>
                                     <button type="submit" className="btn btn-primary" disabled={statusAction.busy}>
-                                        {statusAction.busy ? t('Updating…') : t('Update Transit Status')}
+                                        {statusAction.busy ? t('Saving demo milestone…') : t('Save simulated milestone')}
                                     </button>
                                 </div>
                             </form>
@@ -337,12 +340,11 @@ export default function OrganTransportSection({ initialRequestId = null, onTrans
 
                     {/* Authorized Status History Timeline */}
                     <div style={{ marginTop: '1.5rem' }}>
-                        <h4>{t('Authorized Status History')}</h4>
+                        <h4>{t('Simulated status history')}</h4>
                         {!(selectedTransport.status_history?.length) ? (
                             <p className="muted small">{t('No status history recorded.')}</p>
                         ) : (
                             <TableWrap>
-                                <table>
                                     <thead>
                                         <tr>
                                             <th>{t('Time')}</th>
@@ -361,7 +363,6 @@ export default function OrganTransportSection({ initialRequestId = null, onTrans
                                             </tr>
                                         ))}
                                     </tbody>
-                                </table>
                             </TableWrap>
                         )}
                     </div>

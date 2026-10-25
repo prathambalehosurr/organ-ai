@@ -34,9 +34,34 @@ The Mac must have `obbs_demo` restored locally first; the launcher never imports
 
 The backend reads `DB_HOST`, `DB_PORT`, `DB_USER`, and `DB_PASSWORD` from `server/.env` when present. Keep those values local and do not copy a Windows `.env` file to the Mac. On a new computer, create `server/.env` from `server/.env.example` and set that computer's MySQL connection values. Do not put credentials in this document or in either launcher.
 
-Both launchers set `DB_NAME=obbs_demo` only for the launched demo processes. `server/.env` remains unchanged. Before starting the API, the launcher checks the resolved database configuration and performs a read-only `SELECT DATABASE()`; the API refuses to listen unless the connected schema is exactly `obbs_demo`. It also refuses production mode. The demo API entrypoint does not run the regular startup expiry or reminder jobs. Neither launcher installs dependencies, seeds data, runs migrations, imports backups, or modifies database settings. SMTP and Geoapify are disabled for these demo processes.
+Both launchers set `DB_NAME=obbs_demo` only for the launched demo processes. `server/.env` remains unchanged. Before starting the API, the launcher checks the resolved database configuration and performs a read-only `SELECT DATABASE()`; the API refuses to listen unless the connected schema is exactly `obbs_demo`. It also refuses production mode. The demo API entrypoint does not run the regular startup expiry or reminder jobs. Neither launcher installs dependencies, seeds data, runs migrations, imports backups, or modifies database settings. SMTP is disabled. Geoapify uses an optional inherited key or `server/.env`; with no key, no external route request is made and the app reports routing unavailable.
 
 The frontend uses `OBBS_WEB_PORT=5174` and `OBBS_API_PORT=5001`; the backend uses `HOST=127.0.0.1`, `PORT=5001`, and the matching local browser origin. The default MySQL port is 3306. Do not set `NODE_ENV=production` for this local demo.
+
+## Separate clean Organ AI demo
+
+The clean demo uses a separate database named exactly `obbs_demo_clean`; it does not replace `obbs_demo`. The setup command refuses a missing or mismatched explicit target and refuses if `obbs_demo_clean` already exists. It loads the checked-in `server/schema.sql` directly and does not run `db:migrate` or any existing seeder. It adds a setup marker, one disabled `prototype-disabled-v1` rule configuration, and one synthetic manager account. Organizations, memberships, requests, inventory, retrieval events, evaluations, route cache, and simulated transports start empty. No real clinical rules are enabled.
+
+Prerequisites: Node.js 22.12 or newer; backend dependencies installed; a local MySQL/MariaDB service; and a local database account authorized to create the new schema and its tables. Keep the connection settings in the existing local `server/.env`; do not copy or print credentials. The setup stores the generated manager credential as plaintext in `.local/demo-credentials.json`, never prints it, refuses to replace an existing entry for that account, and applies restrictive directory/file mode bits where the platform supports them. On Windows, verify the inherited NTFS ACLs yourself; mode bits are not a substitute for a private account and filesystem. If setup stops after database creation, the target may be partially initialized; the script will not drop, overwrite, repair, or resume it. Stop and inspect the target, then prepare a separate recovery plan and obtain approval before any recovery operation.
+
+After reviewing the command, run this from PowerShell. It scopes the database name to this command and restores the shell's prior value afterward:
+
+```powershell
+cd D:\online-blood-banking-system\server
+$previousDbName = $env:DB_NAME
+try {
+    $env:DB_NAME = 'obbs_demo_clean'
+    npm run db:setup:clean-demo -- --target obbs_demo_clean
+}
+finally {
+    if ($null -eq $previousDbName) { Remove-Item Env:DB_NAME -ErrorAction SilentlyContinue }
+    else { $env:DB_NAME = $previousDbName }
+}
+```
+
+The clean API has its own allowlisted start target and verifies `SELECT DATABASE()` before it listens. On Windows, use `start-clean-demo.bat`; on macOS, run `bash ./start-clean-demo.sh`. These use API port 5002 and UI port 5175, verify that the API health response reports `obbs_demo_clean`, and do not change the existing `start.bat` / `start-mac.sh` path for `obbs_demo`. After the clean demo has been separately approved and initialized, sign in with the generated `clean-manager@demo.local` account, register fictional hospital and organ-bank organizations, and review them through Organization approvals. Approved staff can then create synthetic requests and inventory through the UI. Candidate explanations remain unverified; no clinical allocation or real transport is performed.
+
+Do not run `npm run db:migrate`, `db:init`, `seed:demo`, `seed:karnataka-demo`, or `seed:organ-logistics` for this clean setup. Their target and data-change behavior is not the clean-demo contract.
 
 ## Transfer only the demo database to another computer
 

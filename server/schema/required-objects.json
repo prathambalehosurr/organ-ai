@@ -1,0 +1,2710 @@
+{
+  "version": 1,
+  "tables": {
+    "users": {
+      "columns": {
+        "id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "role": {
+          "type": "text",
+          "nullable": false
+        },
+        "status": {
+          "type": "text",
+          "nullable": false
+        },
+        "name": {
+          "type": "character varying(120)",
+          "nullable": false
+        },
+        "email": {
+          "type": "character varying(160)",
+          "nullable": false
+        },
+        "password_hash": {
+          "type": "character varying(100)",
+          "nullable": false
+        },
+        "phone": {
+          "type": "character varying(30)",
+          "nullable": true
+        },
+        "blood_type": {
+          "type": "text",
+          "nullable": true
+        },
+        "blood_type_confirmed_at": {
+          "type": "timestamp with time zone",
+          "nullable": true
+        },
+        "blood_type_confirmed_by": {
+          "type": "bigint",
+          "nullable": true
+        },
+        "date_of_birth": {
+          "type": "date",
+          "nullable": true
+        },
+        "region": {
+          "type": "character varying(80)",
+          "nullable": true
+        },
+        "address": {
+          "type": "character varying(200)",
+          "nullable": true
+        },
+        "verified": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "profile": {
+          "type": "jsonb",
+          "nullable": true
+        },
+        "password_changed_at": {
+          "type": "timestamp with time zone",
+          "nullable": true
+        },
+        "session_version": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "language": {
+          "type": "text",
+          "nullable": false
+        },
+        "email_notifications": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "created_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        },
+        "updated_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        }
+      },
+      "constraints": [
+        {
+          "name": "chk_users_blood_type_confirmed_by_nonnegative",
+          "definition": "CHECK (blood_type_confirmed_by BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_users_blood_type_enum",
+          "definition": "CHECK (blood_type IN ('O-', 'O+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+'))"
+        },
+        {
+          "name": "chk_users_language_enum",
+          "definition": "CHECK (language IN ('en', 'kn', 'sw'))"
+        },
+        {
+          "name": "chk_users_role_enum",
+          "definition": "CHECK (role IN ('donor', 'recipient', 'bloodbank', 'hospital', 'organ_bank', 'admin'))"
+        },
+        {
+          "name": "chk_users_session_version_nonnegative",
+          "definition": "CHECK (session_version BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_users_status_enum",
+          "definition": "CHECK (status IN ('pending', 'approved', 'rejected', 'suspended'))"
+        },
+        {
+          "name": "uq_users_email",
+          "definition": "UNIQUE (email)"
+        },
+        {
+          "name": "users_pkey",
+          "definition": "PRIMARY KEY (id)"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_users_role_status",
+          "columns": [
+            "role",
+            "status"
+          ],
+          "unique": false
+        },
+        {
+          "name": "uq_users_email",
+          "columns": [
+            "email"
+          ],
+          "unique": true
+        },
+        {
+          "name": "users_pkey",
+          "columns": [
+            "id"
+          ],
+          "unique": true
+        }
+      ]
+    },
+    "appointments": {
+      "columns": {
+        "id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "donor_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "blood_bank_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "blood_type": {
+          "type": "text",
+          "nullable": false
+        },
+        "units": {
+          "type": "integer",
+          "nullable": false
+        },
+        "appointment_date": {
+          "type": "date",
+          "nullable": false
+        },
+        "status": {
+          "type": "text",
+          "nullable": false
+        },
+        "collected_volume_ml": {
+          "type": "integer",
+          "nullable": true
+        },
+        "notes": {
+          "type": "character varying(255)",
+          "nullable": true
+        },
+        "questionnaire": {
+          "type": "jsonb",
+          "nullable": true
+        },
+        "screening": {
+          "type": "jsonb",
+          "nullable": true
+        },
+        "appeal_id": {
+          "type": "bigint",
+          "nullable": true
+        },
+        "campaign_id": {
+          "type": "bigint",
+          "nullable": true
+        },
+        "rejection_reason": {
+          "type": "character varying(255)",
+          "nullable": true
+        },
+        "created_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        },
+        "updated_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        }
+      },
+      "constraints": [
+        {
+          "name": "appointments_pkey",
+          "definition": "PRIMARY KEY (id)"
+        },
+        {
+          "name": "chk_appointments_appeal_id_nonnegative",
+          "definition": "CHECK (appeal_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_appointments_blood_bank_id_nonnegative",
+          "definition": "CHECK (blood_bank_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_appointments_blood_type_enum",
+          "definition": "CHECK (blood_type IN ('O-', 'O+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+'))"
+        },
+        {
+          "name": "chk_appointments_campaign_id_nonnegative",
+          "definition": "CHECK (campaign_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_appointments_collected_volume_ml_range",
+          "definition": "CHECK (collected_volume_ml BETWEEN 0 AND 65535)"
+        },
+        {
+          "name": "chk_appointments_donor_id_nonnegative",
+          "definition": "CHECK (donor_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_appointments_status_enum",
+          "definition": "CHECK (status IN ('pending', 'approved', 'completed', 'rejected', 'deferred'))"
+        },
+        {
+          "name": "chk_appointments_units",
+          "definition": "CHECK (units > 0)"
+        },
+        {
+          "name": "fk_appointments_bank",
+          "definition": "FOREIGN KEY (blood_bank_id) REFERENCES users (id) ON DELETE CASCADE"
+        },
+        {
+          "name": "fk_appointments_donor",
+          "definition": "FOREIGN KEY (donor_id) REFERENCES users (id) ON DELETE CASCADE"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "appointments_pkey",
+          "columns": [
+            "id"
+          ],
+          "unique": true
+        },
+        {
+          "name": "idx_appointments_status",
+          "columns": [
+            "status"
+          ],
+          "unique": false
+        }
+      ]
+    },
+    "donations": {
+      "columns": {
+        "id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "appointment_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "donor_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "blood_bank_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "blood_type": {
+          "type": "text",
+          "nullable": false
+        },
+        "units": {
+          "type": "integer",
+          "nullable": false
+        },
+        "volume_ml": {
+          "type": "integer",
+          "nullable": true
+        },
+        "classification": {
+          "type": "text",
+          "nullable": true
+        },
+        "donation_date": {
+          "type": "date",
+          "nullable": false
+        },
+        "expiry_date": {
+          "type": "date",
+          "nullable": false
+        },
+        "reminder_sent_at": {
+          "type": "timestamp with time zone",
+          "nullable": true
+        },
+        "created_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        }
+      },
+      "constraints": [
+        {
+          "name": "chk_donations_appointment_id_nonnegative",
+          "definition": "CHECK (appointment_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_donations_blood_bank_id_nonnegative",
+          "definition": "CHECK (blood_bank_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_donations_blood_type_enum",
+          "definition": "CHECK (blood_type IN ('O-', 'O+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+'))"
+        },
+        {
+          "name": "chk_donations_classification_enum",
+          "definition": "CHECK (classification IN ('standard', 'low_volume'))"
+        },
+        {
+          "name": "chk_donations_donor_id_nonnegative",
+          "definition": "CHECK (donor_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_donations_units",
+          "definition": "CHECK (units > 0)"
+        },
+        {
+          "name": "chk_donations_volume_ml_range",
+          "definition": "CHECK (volume_ml BETWEEN 0 AND 65535)"
+        },
+        {
+          "name": "donations_pkey",
+          "definition": "PRIMARY KEY (id)"
+        },
+        {
+          "name": "fk_donations_appointment",
+          "definition": "FOREIGN KEY (appointment_id) REFERENCES appointments (id) ON DELETE CASCADE"
+        },
+        {
+          "name": "fk_donations_bank",
+          "definition": "FOREIGN KEY (blood_bank_id) REFERENCES users (id) ON DELETE CASCADE"
+        },
+        {
+          "name": "fk_donations_donor",
+          "definition": "FOREIGN KEY (donor_id) REFERENCES users (id) ON DELETE CASCADE"
+        },
+        {
+          "name": "uq_donations_appointment",
+          "definition": "UNIQUE (appointment_id)"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "donations_pkey",
+          "columns": [
+            "id"
+          ],
+          "unique": true
+        },
+        {
+          "name": "uq_donations_appointment",
+          "columns": [
+            "appointment_id"
+          ],
+          "unique": true
+        }
+      ]
+    },
+    "blood_stock": {
+      "columns": {
+        "id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "blood_bank_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "blood_type": {
+          "type": "text",
+          "nullable": false
+        },
+        "units": {
+          "type": "integer",
+          "nullable": false
+        },
+        "last_updated": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        }
+      },
+      "constraints": [
+        {
+          "name": "blood_stock_pkey",
+          "definition": "PRIMARY KEY (id)"
+        },
+        {
+          "name": "chk_blood_stock_blood_bank_id_nonnegative",
+          "definition": "CHECK (blood_bank_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_blood_stock_blood_type_enum",
+          "definition": "CHECK (blood_type IN ('O-', 'O+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+'))"
+        },
+        {
+          "name": "chk_stock_units",
+          "definition": "CHECK (units >= 0)"
+        },
+        {
+          "name": "fk_stock_bank",
+          "definition": "FOREIGN KEY (blood_bank_id) REFERENCES users (id) ON DELETE CASCADE"
+        },
+        {
+          "name": "uq_stock_bank_type",
+          "definition": "UNIQUE (blood_bank_id, blood_type)"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "blood_stock_pkey",
+          "columns": [
+            "id"
+          ],
+          "unique": true
+        },
+        {
+          "name": "uq_stock_bank_type",
+          "columns": [
+            "blood_bank_id",
+            "blood_type"
+          ],
+          "unique": true
+        }
+      ]
+    },
+    "blood_requests": {
+      "columns": {
+        "id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "recipient_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "blood_bank_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "blood_type": {
+          "type": "text",
+          "nullable": false
+        },
+        "units": {
+          "type": "integer",
+          "nullable": false
+        },
+        "urgency": {
+          "type": "text",
+          "nullable": false
+        },
+        "reason": {
+          "type": "character varying(255)",
+          "nullable": true
+        },
+        "patient_name": {
+          "type": "character varying(120)",
+          "nullable": true
+        },
+        "hospital": {
+          "type": "character varying(150)",
+          "nullable": true
+        },
+        "ward": {
+          "type": "character varying(80)",
+          "nullable": true
+        },
+        "indication": {
+          "type": "text",
+          "nullable": true
+        },
+        "doctor_name": {
+          "type": "character varying(120)",
+          "nullable": true
+        },
+        "doctor_reg_no": {
+          "type": "character varying(40)",
+          "nullable": true
+        },
+        "doctor_phone": {
+          "type": "character varying(30)",
+          "nullable": true
+        },
+        "status": {
+          "type": "text",
+          "nullable": false
+        },
+        "rejection_reason": {
+          "type": "character varying(255)",
+          "nullable": true
+        },
+        "confirmed_with": {
+          "type": "character varying(120)",
+          "nullable": true
+        },
+        "confirmed_at": {
+          "type": "timestamp with time zone",
+          "nullable": true
+        },
+        "decided_at": {
+          "type": "timestamp with time zone",
+          "nullable": true
+        },
+        "delivery_status": {
+          "type": "text",
+          "nullable": true
+        },
+        "courier_name": {
+          "type": "character varying(120)",
+          "nullable": true
+        },
+        "courier_phone": {
+          "type": "character varying(30)",
+          "nullable": true
+        },
+        "ready_at": {
+          "type": "timestamp with time zone",
+          "nullable": true
+        },
+        "dispatched_at": {
+          "type": "timestamp with time zone",
+          "nullable": true
+        },
+        "received_at": {
+          "type": "timestamp with time zone",
+          "nullable": true
+        },
+        "received_confirmed_by": {
+          "type": "text",
+          "nullable": true
+        },
+        "created_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        },
+        "updated_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        }
+      },
+      "constraints": [
+        {
+          "name": "blood_requests_pkey",
+          "definition": "PRIMARY KEY (id)"
+        },
+        {
+          "name": "chk_blood_requests_blood_bank_id_nonnegative",
+          "definition": "CHECK (blood_bank_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_blood_requests_blood_type_enum",
+          "definition": "CHECK (blood_type IN ('O-', 'O+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+'))"
+        },
+        {
+          "name": "chk_blood_requests_delivery_status_enum",
+          "definition": "CHECK (delivery_status IN ('preparing', 'ready', 'dispatched', 'received'))"
+        },
+        {
+          "name": "chk_blood_requests_indication_enum",
+          "definition": "CHECK (indication IN ('surgery', 'childbirth', 'anaemia', 'trauma', 'blood_disorder', 'cancer', 'other'))"
+        },
+        {
+          "name": "chk_blood_requests_received_confirmed_by_enum",
+          "definition": "CHECK (received_confirmed_by IN ('recipient', 'bank'))"
+        },
+        {
+          "name": "chk_blood_requests_recipient_id_nonnegative",
+          "definition": "CHECK (recipient_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_blood_requests_status_enum",
+          "definition": "CHECK (status IN ('pending', 'approved', 'rejected'))"
+        },
+        {
+          "name": "chk_blood_requests_urgency_enum",
+          "definition": "CHECK (urgency IN ('normal', 'urgent', 'critical'))"
+        },
+        {
+          "name": "chk_requests_units",
+          "definition": "CHECK (units > 0)"
+        },
+        {
+          "name": "fk_requests_bank",
+          "definition": "FOREIGN KEY (blood_bank_id) REFERENCES users (id) ON DELETE CASCADE"
+        },
+        {
+          "name": "fk_requests_recipient",
+          "definition": "FOREIGN KEY (recipient_id) REFERENCES users (id) ON DELETE CASCADE"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "blood_requests_pkey",
+          "columns": [
+            "id"
+          ],
+          "unique": true
+        },
+        {
+          "name": "idx_requests_status",
+          "columns": [
+            "status"
+          ],
+          "unique": false
+        }
+      ]
+    },
+    "inter_bank_requests": {
+      "columns": {
+        "id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "from_bank_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "to_bank_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "blood_type": {
+          "type": "text",
+          "nullable": false
+        },
+        "units": {
+          "type": "integer",
+          "nullable": false
+        },
+        "urgency": {
+          "type": "text",
+          "nullable": false
+        },
+        "notes": {
+          "type": "character varying(255)",
+          "nullable": true
+        },
+        "status": {
+          "type": "text",
+          "nullable": false
+        },
+        "rejection_reason": {
+          "type": "character varying(255)",
+          "nullable": true
+        },
+        "created_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        },
+        "updated_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        }
+      },
+      "constraints": [
+        {
+          "name": "chk_inter_bank_requests_blood_type_enum",
+          "definition": "CHECK (blood_type IN ('O-', 'O+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+'))"
+        },
+        {
+          "name": "chk_inter_bank_requests_from_bank_id_nonnegative",
+          "definition": "CHECK (from_bank_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_inter_bank_requests_status_enum",
+          "definition": "CHECK (status IN ('pending', 'approved', 'rejected'))"
+        },
+        {
+          "name": "chk_inter_bank_requests_to_bank_id_nonnegative",
+          "definition": "CHECK (to_bank_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_inter_bank_requests_urgency_enum",
+          "definition": "CHECK (urgency IN ('normal', 'urgent', 'critical'))"
+        },
+        {
+          "name": "chk_interbank_units",
+          "definition": "CHECK (units > 0)"
+        },
+        {
+          "name": "fk_interbank_from",
+          "definition": "FOREIGN KEY (from_bank_id) REFERENCES users (id) ON DELETE CASCADE"
+        },
+        {
+          "name": "fk_interbank_to",
+          "definition": "FOREIGN KEY (to_bank_id) REFERENCES users (id) ON DELETE CASCADE"
+        },
+        {
+          "name": "inter_bank_requests_pkey",
+          "definition": "PRIMARY KEY (id)"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "inter_bank_requests_pkey",
+          "columns": [
+            "id"
+          ],
+          "unique": true
+        }
+      ]
+    },
+    "blood_units": {
+      "columns": {
+        "id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "blood_bank_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "blood_type": {
+          "type": "text",
+          "nullable": false
+        },
+        "source": {
+          "type": "text",
+          "nullable": false
+        },
+        "donation_id": {
+          "type": "bigint",
+          "nullable": true
+        },
+        "classification": {
+          "type": "text",
+          "nullable": true
+        },
+        "collected_on": {
+          "type": "date",
+          "nullable": false
+        },
+        "expiry_date": {
+          "type": "date",
+          "nullable": false
+        },
+        "status": {
+          "type": "text",
+          "nullable": false
+        },
+        "blood_request_id": {
+          "type": "bigint",
+          "nullable": true
+        },
+        "transfer_id": {
+          "type": "bigint",
+          "nullable": true
+        },
+        "discard_reason": {
+          "type": "text",
+          "nullable": true
+        },
+        "discard_notes": {
+          "type": "character varying(255)",
+          "nullable": true
+        },
+        "expiry_warned_at": {
+          "type": "timestamp with time zone",
+          "nullable": true
+        },
+        "status_changed_at": {
+          "type": "timestamp with time zone",
+          "nullable": true
+        },
+        "created_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        }
+      },
+      "constraints": [
+        {
+          "name": "blood_units_pkey",
+          "definition": "PRIMARY KEY (id)"
+        },
+        {
+          "name": "chk_blood_units_blood_bank_id_nonnegative",
+          "definition": "CHECK (blood_bank_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_blood_units_blood_request_id_nonnegative",
+          "definition": "CHECK (blood_request_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_blood_units_blood_type_enum",
+          "definition": "CHECK (blood_type IN ('O-', 'O+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+'))"
+        },
+        {
+          "name": "chk_blood_units_classification_enum",
+          "definition": "CHECK (classification IN ('standard', 'low_volume'))"
+        },
+        {
+          "name": "chk_blood_units_discard_reason_enum",
+          "definition": "CHECK (discard_reason IN ('damaged', 'cold_chain', 'missing', 'other'))"
+        },
+        {
+          "name": "chk_blood_units_donation_id_nonnegative",
+          "definition": "CHECK (donation_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_blood_units_source_enum",
+          "definition": "CHECK (source IN ('donation', 'received', 'opening'))"
+        },
+        {
+          "name": "chk_blood_units_status_enum",
+          "definition": "CHECK (status IN ('available', 'issued', 'expired', 'discarded'))"
+        },
+        {
+          "name": "chk_blood_units_transfer_id_nonnegative",
+          "definition": "CHECK (transfer_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "fk_units_bank",
+          "definition": "FOREIGN KEY (blood_bank_id) REFERENCES users (id) ON DELETE CASCADE"
+        },
+        {
+          "name": "fk_units_donation",
+          "definition": "FOREIGN KEY (donation_id) REFERENCES donations (id) ON DELETE SET NULL"
+        },
+        {
+          "name": "fk_units_request",
+          "definition": "FOREIGN KEY (blood_request_id) REFERENCES blood_requests (id) ON DELETE SET NULL"
+        },
+        {
+          "name": "fk_units_transfer",
+          "definition": "FOREIGN KEY (transfer_id) REFERENCES inter_bank_requests (id) ON DELETE SET NULL"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "blood_units_pkey",
+          "columns": [
+            "id"
+          ],
+          "unique": true
+        },
+        {
+          "name": "idx_units_stock",
+          "columns": [
+            "blood_bank_id",
+            "blood_type",
+            "status",
+            "expiry_date"
+          ],
+          "unique": false
+        }
+      ]
+    },
+    "notifications": {
+      "columns": {
+        "id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "recipient_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "sender_id": {
+          "type": "bigint",
+          "nullable": true
+        },
+        "category": {
+          "type": "character varying(40)",
+          "nullable": false
+        },
+        "title": {
+          "type": "character varying(150)",
+          "nullable": false
+        },
+        "message": {
+          "type": "text",
+          "nullable": false
+        },
+        "params": {
+          "type": "jsonb",
+          "nullable": true
+        },
+        "method": {
+          "type": "text",
+          "nullable": false
+        },
+        "is_read": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "sent_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        },
+        "email_status": {
+          "type": "text",
+          "nullable": true
+        },
+        "email_attempts": {
+          "type": "smallint",
+          "nullable": false
+        },
+        "emailed_at": {
+          "type": "timestamp with time zone",
+          "nullable": true
+        }
+      },
+      "constraints": [
+        {
+          "name": "chk_notifications_email_attempts_range",
+          "definition": "CHECK (email_attempts BETWEEN 0 AND 255)"
+        },
+        {
+          "name": "chk_notifications_email_status_enum",
+          "definition": "CHECK (email_status IN ('pending', 'sent', 'failed'))"
+        },
+        {
+          "name": "chk_notifications_method_enum",
+          "definition": "CHECK (method IN ('in_app', 'email', 'sms'))"
+        },
+        {
+          "name": "chk_notifications_recipient_id_nonnegative",
+          "definition": "CHECK (recipient_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_notifications_sender_id_nonnegative",
+          "definition": "CHECK (sender_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "fk_notifications_recipient",
+          "definition": "FOREIGN KEY (recipient_id) REFERENCES users (id) ON DELETE CASCADE"
+        },
+        {
+          "name": "fk_notifications_sender",
+          "definition": "FOREIGN KEY (sender_id) REFERENCES users (id) ON DELETE SET NULL"
+        },
+        {
+          "name": "notifications_pkey",
+          "definition": "PRIMARY KEY (id)"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_notifications_email",
+          "columns": [
+            "email_status"
+          ],
+          "unique": false
+        },
+        {
+          "name": "idx_notifications_recipient",
+          "columns": [
+            "recipient_id",
+            "is_read"
+          ],
+          "unique": false
+        },
+        {
+          "name": "notifications_pkey",
+          "columns": [
+            "id"
+          ],
+          "unique": true
+        }
+      ]
+    },
+    "deferrals": {
+      "columns": {
+        "id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "donor_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "blood_bank_id": {
+          "type": "bigint",
+          "nullable": true
+        },
+        "appointment_id": {
+          "type": "bigint",
+          "nullable": true
+        },
+        "reason": {
+          "type": "text",
+          "nullable": false
+        },
+        "notes": {
+          "type": "character varying(255)",
+          "nullable": true
+        },
+        "deferred_until": {
+          "type": "date",
+          "nullable": true
+        },
+        "created_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        }
+      },
+      "constraints": [
+        {
+          "name": "chk_deferrals_appointment_id_nonnegative",
+          "definition": "CHECK (appointment_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_deferrals_blood_bank_id_nonnegative",
+          "definition": "CHECK (blood_bank_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_deferrals_donor_id_nonnegative",
+          "definition": "CHECK (donor_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_deferrals_reason_enum",
+          "definition": "CHECK (reason IN ('low_hemoglobin', 'low_weight', 'blood_pressure', 'pulse', 'temperature',\r\n                         'recent_illness', 'medication', 'other_medical'))"
+        },
+        {
+          "name": "deferrals_pkey",
+          "definition": "PRIMARY KEY (id)"
+        },
+        {
+          "name": "fk_deferrals_appointment",
+          "definition": "FOREIGN KEY (appointment_id) REFERENCES appointments (id) ON DELETE SET NULL"
+        },
+        {
+          "name": "fk_deferrals_bank",
+          "definition": "FOREIGN KEY (blood_bank_id) REFERENCES users (id) ON DELETE SET NULL"
+        },
+        {
+          "name": "fk_deferrals_donor",
+          "definition": "FOREIGN KEY (donor_id) REFERENCES users (id) ON DELETE CASCADE"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "deferrals_pkey",
+          "columns": [
+            "id"
+          ],
+          "unique": true
+        },
+        {
+          "name": "idx_deferrals_donor",
+          "columns": [
+            "donor_id",
+            "deferred_until"
+          ],
+          "unique": false
+        }
+      ]
+    },
+    "donor_appeals": {
+      "columns": {
+        "id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "blood_bank_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "blood_type": {
+          "type": "text",
+          "nullable": false
+        },
+        "include_compatible": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "all_regions": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "message": {
+          "type": "character varying(255)",
+          "nullable": true
+        },
+        "status": {
+          "type": "text",
+          "nullable": false
+        },
+        "expires_at": {
+          "type": "date",
+          "nullable": false
+        },
+        "created_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        }
+      },
+      "constraints": [
+        {
+          "name": "chk_donor_appeals_blood_bank_id_nonnegative",
+          "definition": "CHECK (blood_bank_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_donor_appeals_blood_type_enum",
+          "definition": "CHECK (blood_type IN ('O-', 'O+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+'))"
+        },
+        {
+          "name": "chk_donor_appeals_status_enum",
+          "definition": "CHECK (status IN ('active', 'closed'))"
+        },
+        {
+          "name": "donor_appeals_pkey",
+          "definition": "PRIMARY KEY (id)"
+        },
+        {
+          "name": "fk_appeals_bank",
+          "definition": "FOREIGN KEY (blood_bank_id) REFERENCES users (id) ON DELETE CASCADE"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "donor_appeals_pkey",
+          "columns": [
+            "id"
+          ],
+          "unique": true
+        },
+        {
+          "name": "idx_appeals_bank_status",
+          "columns": [
+            "blood_bank_id",
+            "status"
+          ],
+          "unique": false
+        }
+      ]
+    },
+    "campaigns": {
+      "columns": {
+        "id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "blood_bank_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "title": {
+          "type": "character varying(150)",
+          "nullable": false
+        },
+        "venue": {
+          "type": "character varying(200)",
+          "nullable": false
+        },
+        "region": {
+          "type": "character varying(80)",
+          "nullable": false
+        },
+        "campaign_date": {
+          "type": "date",
+          "nullable": false
+        },
+        "start_time": {
+          "type": "time without time zone",
+          "nullable": false
+        },
+        "end_time": {
+          "type": "time without time zone",
+          "nullable": false
+        },
+        "target_units": {
+          "type": "integer",
+          "nullable": false
+        },
+        "description": {
+          "type": "character varying(500)",
+          "nullable": true
+        },
+        "status": {
+          "type": "text",
+          "nullable": false
+        },
+        "created_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        }
+      },
+      "constraints": [
+        {
+          "name": "campaigns_pkey",
+          "definition": "PRIMARY KEY (id)"
+        },
+        {
+          "name": "chk_campaigns_blood_bank_id_nonnegative",
+          "definition": "CHECK (blood_bank_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_campaigns_status_enum",
+          "definition": "CHECK (status IN ('scheduled', 'cancelled'))"
+        },
+        {
+          "name": "chk_campaigns_target_units_range",
+          "definition": "CHECK (target_units BETWEEN 0 AND 65535)"
+        },
+        {
+          "name": "fk_campaigns_bank",
+          "definition": "FOREIGN KEY (blood_bank_id) REFERENCES users (id) ON DELETE CASCADE"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "campaigns_pkey",
+          "columns": [
+            "id"
+          ],
+          "unique": true
+        },
+        {
+          "name": "idx_campaigns_date",
+          "columns": [
+            "campaign_date"
+          ],
+          "unique": false
+        }
+      ]
+    },
+    "appeal_recipients": {
+      "columns": {
+        "appeal_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "donor_id": {
+          "type": "bigint",
+          "nullable": false
+        }
+      },
+      "constraints": [
+        {
+          "name": "appeal_recipients_pkey",
+          "definition": "PRIMARY KEY (appeal_id, donor_id)"
+        },
+        {
+          "name": "chk_appeal_recipients_appeal_id_nonnegative",
+          "definition": "CHECK (appeal_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_appeal_recipients_donor_id_nonnegative",
+          "definition": "CHECK (donor_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "fk_recipients_appeal",
+          "definition": "FOREIGN KEY (appeal_id) REFERENCES donor_appeals (id) ON DELETE CASCADE"
+        },
+        {
+          "name": "fk_recipients_donor",
+          "definition": "FOREIGN KEY (donor_id) REFERENCES users (id) ON DELETE CASCADE"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "appeal_recipients_pkey",
+          "columns": [
+            "appeal_id",
+            "donor_id"
+          ],
+          "unique": true
+        }
+      ]
+    },
+    "password_resets": {
+      "columns": {
+        "id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "user_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "token_hash": {
+          "type": "character(64)",
+          "nullable": false
+        },
+        "expires_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        },
+        "used_at": {
+          "type": "timestamp with time zone",
+          "nullable": true
+        },
+        "created_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        }
+      },
+      "constraints": [
+        {
+          "name": "chk_password_resets_user_id_nonnegative",
+          "definition": "CHECK (user_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "fk_resets_user",
+          "definition": "FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE"
+        },
+        {
+          "name": "password_resets_pkey",
+          "definition": "PRIMARY KEY (id)"
+        },
+        {
+          "name": "uq_resets_token",
+          "definition": "UNIQUE (token_hash)"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "password_resets_pkey",
+          "columns": [
+            "id"
+          ],
+          "unique": true
+        },
+        {
+          "name": "uq_resets_token",
+          "columns": [
+            "token_hash"
+          ],
+          "unique": true
+        }
+      ]
+    },
+    "audit_log": {
+      "columns": {
+        "id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "actor_id": {
+          "type": "bigint",
+          "nullable": true
+        },
+        "actor_name": {
+          "type": "character varying(120)",
+          "nullable": true
+        },
+        "actor_role": {
+          "type": "character varying(20)",
+          "nullable": true
+        },
+        "action": {
+          "type": "character varying(50)",
+          "nullable": false
+        },
+        "entity_type": {
+          "type": "character varying(30)",
+          "nullable": true
+        },
+        "entity_id": {
+          "type": "bigint",
+          "nullable": true
+        },
+        "subject_id": {
+          "type": "bigint",
+          "nullable": true
+        },
+        "subject_name": {
+          "type": "character varying(120)",
+          "nullable": true
+        },
+        "details": {
+          "type": "jsonb",
+          "nullable": true
+        },
+        "ip_address": {
+          "type": "character varying(45)",
+          "nullable": true
+        },
+        "created_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        }
+      },
+      "constraints": [
+        {
+          "name": "audit_log_pkey",
+          "definition": "PRIMARY KEY (id)"
+        },
+        {
+          "name": "chk_audit_log_actor_id_nonnegative",
+          "definition": "CHECK (actor_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_audit_log_entity_id_nonnegative",
+          "definition": "CHECK (entity_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_audit_log_subject_id_nonnegative",
+          "definition": "CHECK (subject_id BETWEEN 0 AND 4294967295)"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "audit_log_pkey",
+          "columns": [
+            "id"
+          ],
+          "unique": true
+        },
+        {
+          "name": "idx_audit_action",
+          "columns": [
+            "action"
+          ],
+          "unique": false
+        },
+        {
+          "name": "idx_audit_actor",
+          "columns": [
+            "actor_id"
+          ],
+          "unique": false
+        },
+        {
+          "name": "idx_audit_created",
+          "columns": [
+            "created_at"
+          ],
+          "unique": false
+        },
+        {
+          "name": "idx_audit_subject",
+          "columns": [
+            "subject_id"
+          ],
+          "unique": false
+        }
+      ]
+    },
+    "organ_pledges": {
+      "columns": {
+        "id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "user_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "organs": {
+          "type": "jsonb",
+          "nullable": false
+        },
+        "emergency_contact_name": {
+          "type": "character varying(120)",
+          "nullable": false
+        },
+        "emergency_contact_phone": {
+          "type": "character varying(30)",
+          "nullable": false
+        },
+        "emergency_contact_relation": {
+          "type": "character varying(60)",
+          "nullable": false
+        },
+        "pledge_date": {
+          "type": "date",
+          "nullable": false
+        },
+        "status": {
+          "type": "text",
+          "nullable": false
+        },
+        "notes": {
+          "type": "character varying(255)",
+          "nullable": true
+        },
+        "created_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        },
+        "updated_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        }
+      },
+      "constraints": [
+        {
+          "name": "chk_organ_pledges_status_enum",
+          "definition": "CHECK (status IN ('active', 'revoked'))"
+        },
+        {
+          "name": "chk_organ_pledges_user_id_nonnegative",
+          "definition": "CHECK (user_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "fk_organ_pledges_user",
+          "definition": "FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE"
+        },
+        {
+          "name": "organ_pledges_pkey",
+          "definition": "PRIMARY KEY (id)"
+        },
+        {
+          "name": "uq_organ_pledges_user",
+          "definition": "UNIQUE (user_id)"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_organ_pledges_status",
+          "columns": [
+            "status"
+          ],
+          "unique": false
+        },
+        {
+          "name": "organ_pledges_pkey",
+          "columns": [
+            "id"
+          ],
+          "unique": true
+        },
+        {
+          "name": "uq_organ_pledges_user",
+          "columns": [
+            "user_id"
+          ],
+          "unique": true
+        }
+      ]
+    },
+    "organizations": {
+      "columns": {
+        "id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "organization_type": {
+          "type": "text",
+          "nullable": false
+        },
+        "name": {
+          "type": "character varying(150)",
+          "nullable": false
+        },
+        "registration_identifier": {
+          "type": "character varying(80)",
+          "nullable": false
+        },
+        "region": {
+          "type": "character varying(80)",
+          "nullable": false
+        },
+        "address": {
+          "type": "character varying(200)",
+          "nullable": true
+        },
+        "status": {
+          "type": "text",
+          "nullable": false
+        },
+        "created_by": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "approved_by": {
+          "type": "bigint",
+          "nullable": true
+        },
+        "approved_at": {
+          "type": "timestamp with time zone",
+          "nullable": true
+        },
+        "created_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        },
+        "updated_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        }
+      },
+      "constraints": [
+        {
+          "name": "chk_organizations_approved_by_nonnegative",
+          "definition": "CHECK (approved_by BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_organizations_created_by_nonnegative",
+          "definition": "CHECK (created_by BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_organizations_organization_type_enum",
+          "definition": "CHECK (organization_type IN ('hospital', 'organ_bank'))"
+        },
+        {
+          "name": "chk_organizations_status_enum",
+          "definition": "CHECK (status IN ('pending', 'needs_information', 'approved', 'rejected', 'suspended'))"
+        },
+        {
+          "name": "fk_organizations_approver",
+          "definition": "FOREIGN KEY (approved_by) REFERENCES users (id) ON DELETE SET NULL"
+        },
+        {
+          "name": "fk_organizations_creator",
+          "definition": "FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE RESTRICT"
+        },
+        {
+          "name": "organizations_pkey",
+          "definition": "PRIMARY KEY (id)"
+        },
+        {
+          "name": "uq_organizations_creator",
+          "definition": "UNIQUE (created_by)"
+        },
+        {
+          "name": "uq_organizations_type_registration",
+          "definition": "UNIQUE (organization_type, registration_identifier)"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "organizations_pkey",
+          "columns": [
+            "id"
+          ],
+          "unique": true
+        },
+        {
+          "name": "uq_organizations_creator",
+          "columns": [
+            "created_by"
+          ],
+          "unique": true
+        },
+        {
+          "name": "uq_organizations_type_registration",
+          "columns": [
+            "organization_type",
+            "registration_identifier"
+          ],
+          "unique": true
+        }
+      ]
+    },
+    "organization_memberships": {
+      "columns": {
+        "id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "organization_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "user_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "staff_role": {
+          "type": "text",
+          "nullable": false
+        },
+        "status": {
+          "type": "text",
+          "nullable": false
+        },
+        "created_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        }
+      },
+      "constraints": [
+        {
+          "name": "chk_organization_memberships_organization_id_nonnegative",
+          "definition": "CHECK (organization_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_organization_memberships_staff_role_enum",
+          "definition": "CHECK (staff_role IN ('administrator', 'coordinator', 'clinical'))"
+        },
+        {
+          "name": "chk_organization_memberships_status_enum",
+          "definition": "CHECK (status IN ('pending', 'active', 'revoked'))"
+        },
+        {
+          "name": "chk_organization_memberships_user_id_nonnegative",
+          "definition": "CHECK (user_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "fk_organization_membership_org",
+          "definition": "FOREIGN KEY (organization_id) REFERENCES organizations (id) ON DELETE CASCADE"
+        },
+        {
+          "name": "fk_organization_membership_user",
+          "definition": "FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE"
+        },
+        {
+          "name": "organization_memberships_pkey",
+          "definition": "PRIMARY KEY (id)"
+        },
+        {
+          "name": "uq_organization_membership_user",
+          "definition": "UNIQUE (user_id)"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_organization_membership_org",
+          "columns": [
+            "organization_id",
+            "status"
+          ],
+          "unique": false
+        },
+        {
+          "name": "organization_memberships_pkey",
+          "columns": [
+            "id"
+          ],
+          "unique": true
+        },
+        {
+          "name": "uq_organization_membership_user",
+          "columns": [
+            "user_id"
+          ],
+          "unique": true
+        }
+      ]
+    },
+    "organ_requests": {
+      "columns": {
+        "id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "recipient_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "organization_id": {
+          "type": "bigint",
+          "nullable": true
+        },
+        "submission_key": {
+          "type": "character varying(80)",
+          "nullable": true
+        },
+        "hospital": {
+          "type": "character varying(150)",
+          "nullable": false
+        },
+        "district": {
+          "type": "character varying(80)",
+          "nullable": false
+        },
+        "organ_type": {
+          "type": "text",
+          "nullable": false
+        },
+        "blood_type": {
+          "type": "text",
+          "nullable": false
+        },
+        "urgency": {
+          "type": "text",
+          "nullable": false
+        },
+        "patient_name": {
+          "type": "character varying(120)",
+          "nullable": true
+        },
+        "doctor_name": {
+          "type": "character varying(120)",
+          "nullable": false
+        },
+        "doctor_phone": {
+          "type": "character varying(30)",
+          "nullable": false
+        },
+        "doctor_reg_no": {
+          "type": "character varying(40)",
+          "nullable": true
+        },
+        "status": {
+          "type": "text",
+          "nullable": false
+        },
+        "rejection_reason": {
+          "type": "character varying(255)",
+          "nullable": true
+        },
+        "notes": {
+          "type": "character varying(255)",
+          "nullable": true
+        },
+        "created_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        },
+        "updated_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        }
+      },
+      "constraints": [
+        {
+          "name": "chk_organ_requests_blood_type_enum",
+          "definition": "CHECK (blood_type IN ('O-', 'O+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+'))"
+        },
+        {
+          "name": "chk_organ_requests_organ_type_enum",
+          "definition": "CHECK (organ_type IN ('corneas', 'kidneys', 'liver', 'heart', 'lungs', 'pancreas', 'tissues'))"
+        },
+        {
+          "name": "chk_organ_requests_organization_id_nonnegative",
+          "definition": "CHECK (organization_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_organ_requests_recipient_id_nonnegative",
+          "definition": "CHECK (recipient_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_organ_requests_status_enum",
+          "definition": "CHECK (status IN ('pending', 'approved', 'matched', 'transplanted', 'rejected', 'cancelled'))"
+        },
+        {
+          "name": "chk_organ_requests_urgency_enum",
+          "definition": "CHECK (urgency IN ('normal', 'urgent', 'critical'))"
+        },
+        {
+          "name": "fk_organ_requests_org",
+          "definition": "FOREIGN KEY (organization_id) REFERENCES organizations (id) ON DELETE RESTRICT"
+        },
+        {
+          "name": "fk_organ_requests_recipient",
+          "definition": "FOREIGN KEY (recipient_id) REFERENCES users (id) ON DELETE CASCADE"
+        },
+        {
+          "name": "organ_requests_pkey",
+          "definition": "PRIMARY KEY (id)"
+        },
+        {
+          "name": "uq_organ_request_submission",
+          "definition": "UNIQUE (organization_id, submission_key)"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_organ_requests_organ",
+          "columns": [
+            "organ_type",
+            "blood_type"
+          ],
+          "unique": false
+        },
+        {
+          "name": "idx_organ_requests_status",
+          "columns": [
+            "status"
+          ],
+          "unique": false
+        },
+        {
+          "name": "organ_requests_pkey",
+          "columns": [
+            "id"
+          ],
+          "unique": true
+        },
+        {
+          "name": "uq_organ_request_submission",
+          "columns": [
+            "organization_id",
+            "submission_key"
+          ],
+          "unique": true
+        }
+      ]
+    },
+    "organ_inventory": {
+      "columns": {
+        "id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "organization_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "inventory_reference": {
+          "type": "character varying(80)",
+          "nullable": false
+        },
+        "organ_type": {
+          "type": "text",
+          "nullable": false
+        },
+        "availability": {
+          "type": "text",
+          "nullable": false
+        },
+        "verification_status": {
+          "type": "text",
+          "nullable": false
+        },
+        "preserved_at": {
+          "type": "timestamp with time zone",
+          "nullable": true
+        },
+        "expires_at": {
+          "type": "timestamp with time zone",
+          "nullable": true
+        },
+        "clinical_info": {
+          "type": "jsonb",
+          "nullable": true
+        },
+        "created_by": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "created_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        },
+        "updated_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        }
+      },
+      "constraints": [
+        {
+          "name": "chk_organ_inventory_availability_enum",
+          "definition": "CHECK (availability IN ('available', 'withdrawn'))"
+        },
+        {
+          "name": "chk_organ_inventory_created_by_nonnegative",
+          "definition": "CHECK (created_by BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_organ_inventory_organ_type_enum",
+          "definition": "CHECK (organ_type IN ('corneas', 'kidneys', 'liver', 'heart', 'lungs', 'pancreas', 'tissues'))"
+        },
+        {
+          "name": "chk_organ_inventory_organization_id_nonnegative",
+          "definition": "CHECK (organization_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_organ_inventory_verification_status_enum",
+          "definition": "CHECK (verification_status IN ('unverified'))"
+        },
+        {
+          "name": "fk_organ_inventory_creator",
+          "definition": "FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE RESTRICT"
+        },
+        {
+          "name": "fk_organ_inventory_org",
+          "definition": "FOREIGN KEY (organization_id) REFERENCES organizations (id) ON DELETE RESTRICT"
+        },
+        {
+          "name": "organ_inventory_pkey",
+          "definition": "PRIMARY KEY (id)"
+        },
+        {
+          "name": "uq_organ_inventory_reference",
+          "definition": "UNIQUE (organization_id, inventory_reference)"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_organ_inventory_available",
+          "columns": [
+            "organ_type",
+            "availability",
+            "organization_id"
+          ],
+          "unique": false
+        },
+        {
+          "name": "organ_inventory_pkey",
+          "columns": [
+            "id"
+          ],
+          "unique": true
+        },
+        {
+          "name": "uq_organ_inventory_reference",
+          "columns": [
+            "organization_id",
+            "inventory_reference"
+          ],
+          "unique": true
+        }
+      ]
+    },
+    "organ_transplant_centres": {
+      "columns": {
+        "id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "user_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "latitude": {
+          "type": "numeric(10,7)",
+          "nullable": true
+        },
+        "longitude": {
+          "type": "numeric(10,7)",
+          "nullable": true
+        },
+        "requested_services": {
+          "type": "jsonb",
+          "nullable": false
+        },
+        "organ_services": {
+          "type": "jsonb",
+          "nullable": false
+        },
+        "is_verified": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "transplant_authorized": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "retrieval_authorized": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "verification_reference": {
+          "type": "character varying(160)",
+          "nullable": true
+        },
+        "authorization_reference": {
+          "type": "character varying(160)",
+          "nullable": true
+        },
+        "authorization_expires_on": {
+          "type": "date",
+          "nullable": true
+        },
+        "verified_by": {
+          "type": "bigint",
+          "nullable": true
+        },
+        "verified_at": {
+          "type": "timestamp with time zone",
+          "nullable": true
+        },
+        "created_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        },
+        "updated_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        }
+      },
+      "constraints": [
+        {
+          "name": "chk_organ_transplant_centres_user_id_nonnegative",
+          "definition": "CHECK (user_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_organ_transplant_centres_verified_by_nonnegative",
+          "definition": "CHECK (verified_by BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "fk_organ_transplant_centres_user",
+          "definition": "FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE"
+        },
+        {
+          "name": "fk_organ_transplant_centres_verifier",
+          "definition": "FOREIGN KEY (verified_by) REFERENCES users (id) ON DELETE SET NULL"
+        },
+        {
+          "name": "organ_transplant_centres_pkey",
+          "definition": "PRIMARY KEY (id)"
+        },
+        {
+          "name": "uq_organ_transplant_centres_user",
+          "definition": "UNIQUE (user_id)"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_organ_transplant_centres_verified",
+          "columns": [
+            "is_verified",
+            "transplant_authorized"
+          ],
+          "unique": false
+        },
+        {
+          "name": "organ_transplant_centres_pkey",
+          "columns": [
+            "id"
+          ],
+          "unique": true
+        },
+        {
+          "name": "uq_organ_transplant_centres_user",
+          "columns": [
+            "user_id"
+          ],
+          "unique": true
+        }
+      ]
+    },
+    "organ_retrieval_events": {
+      "columns": {
+        "id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "centre_id": {
+          "type": "bigint",
+          "nullable": true
+        },
+        "organ_type": {
+          "type": "text",
+          "nullable": false
+        },
+        "event_reference": {
+          "type": "character varying(160)",
+          "nullable": false
+        },
+        "is_active": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "created_by": {
+          "type": "bigint",
+          "nullable": true
+        },
+        "created_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        }
+      },
+      "constraints": [
+        {
+          "name": "chk_organ_retrieval_events_centre_id_nonnegative",
+          "definition": "CHECK (centre_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_organ_retrieval_events_created_by_nonnegative",
+          "definition": "CHECK (created_by BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_organ_retrieval_events_organ_type_enum",
+          "definition": "CHECK (organ_type IN ('corneas', 'kidneys', 'liver', 'heart', 'lungs', 'pancreas', 'tissues'))"
+        },
+        {
+          "name": "fk_organ_retrieval_events_centre",
+          "definition": "FOREIGN KEY (centre_id) REFERENCES organ_transplant_centres (id) ON DELETE SET NULL"
+        },
+        {
+          "name": "fk_organ_retrieval_events_creator",
+          "definition": "FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL"
+        },
+        {
+          "name": "organ_retrieval_events_pkey",
+          "definition": "PRIMARY KEY (id)"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_organ_retrieval_events_active",
+          "columns": [
+            "is_active",
+            "organ_type"
+          ],
+          "unique": false
+        },
+        {
+          "name": "organ_retrieval_events_pkey",
+          "columns": [
+            "id"
+          ],
+          "unique": true
+        }
+      ]
+    },
+    "organ_matching_rule_sets": {
+      "columns": {
+        "rule_version": {
+          "type": "character varying(40)",
+          "nullable": false
+        },
+        "source_reference": {
+          "type": "character varying(500)",
+          "nullable": false
+        },
+        "definition": {
+          "type": "jsonb",
+          "nullable": false
+        },
+        "approval_status": {
+          "type": "text",
+          "nullable": false
+        },
+        "effective_date": {
+          "type": "date",
+          "nullable": true
+        },
+        "change_history": {
+          "type": "jsonb",
+          "nullable": false
+        },
+        "created_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        }
+      },
+      "constraints": [
+        {
+          "name": "chk_organ_matching_rule_sets_approval_status_enum",
+          "definition": "CHECK (approval_status IN ('disabled', 'pending', 'approved', 'retired'))"
+        },
+        {
+          "name": "organ_matching_rule_sets_pkey",
+          "definition": "PRIMARY KEY (rule_version)"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "organ_matching_rule_sets_pkey",
+          "columns": [
+            "rule_version"
+          ],
+          "unique": true
+        }
+      ]
+    },
+    "organ_matching_evaluations": {
+      "columns": {
+        "id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "request_id": {
+          "type": "bigint",
+          "nullable": true
+        },
+        "event_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "evaluator_id": {
+          "type": "bigint",
+          "nullable": true
+        },
+        "rule_version": {
+          "type": "character varying(40)",
+          "nullable": false
+        },
+        "result": {
+          "type": "jsonb",
+          "nullable": false
+        },
+        "created_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        }
+      },
+      "constraints": [
+        {
+          "name": "chk_organ_matching_evaluations_evaluator_id_nonnegative",
+          "definition": "CHECK (evaluator_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_organ_matching_evaluations_event_id_nonnegative",
+          "definition": "CHECK (event_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_organ_matching_evaluations_request_id_nonnegative",
+          "definition": "CHECK (request_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "fk_organ_matching_evaluations_event",
+          "definition": "FOREIGN KEY (event_id) REFERENCES organ_retrieval_events (id)"
+        },
+        {
+          "name": "fk_organ_matching_evaluations_request",
+          "definition": "FOREIGN KEY (request_id) REFERENCES organ_requests (id) ON DELETE SET NULL"
+        },
+        {
+          "name": "fk_organ_matching_evaluations_rule",
+          "definition": "FOREIGN KEY (rule_version) REFERENCES organ_matching_rule_sets (rule_version)"
+        },
+        {
+          "name": "fk_organ_matching_evaluations_user",
+          "definition": "FOREIGN KEY (evaluator_id) REFERENCES users (id) ON DELETE SET NULL"
+        },
+        {
+          "name": "organ_matching_evaluations_pkey",
+          "definition": "PRIMARY KEY (id)"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_organ_matching_evaluations_request",
+          "columns": [
+            "request_id",
+            "created_at"
+          ],
+          "unique": false
+        },
+        {
+          "name": "organ_matching_evaluations_pkey",
+          "columns": [
+            "id"
+          ],
+          "unique": true
+        }
+      ]
+    },
+    "organ_matching_decisions": {
+      "columns": {
+        "id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "evaluation_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "centre_id": {
+          "type": "bigint",
+          "nullable": true
+        },
+        "reviewer_id": {
+          "type": "bigint",
+          "nullable": true
+        },
+        "decision": {
+          "type": "text",
+          "nullable": false
+        },
+        "reason": {
+          "type": "character varying(500)",
+          "nullable": false
+        },
+        "created_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        }
+      },
+      "constraints": [
+        {
+          "name": "chk_organ_matching_decisions_centre_id_nonnegative",
+          "definition": "CHECK (centre_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_organ_matching_decisions_decision_enum",
+          "definition": "CHECK (decision IN ('accept_for_review', 'reject_for_review', 'request_information'))"
+        },
+        {
+          "name": "chk_organ_matching_decisions_evaluation_id_nonnegative",
+          "definition": "CHECK (evaluation_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_organ_matching_decisions_reviewer_id_nonnegative",
+          "definition": "CHECK (reviewer_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "fk_organ_matching_decisions_centre",
+          "definition": "FOREIGN KEY (centre_id) REFERENCES organ_transplant_centres (id) ON DELETE SET NULL"
+        },
+        {
+          "name": "fk_organ_matching_decisions_evaluation",
+          "definition": "FOREIGN KEY (evaluation_id) REFERENCES organ_matching_evaluations (id)"
+        },
+        {
+          "name": "fk_organ_matching_decisions_reviewer",
+          "definition": "FOREIGN KEY (reviewer_id) REFERENCES users (id) ON DELETE SET NULL"
+        },
+        {
+          "name": "organ_matching_decisions_pkey",
+          "definition": "PRIMARY KEY (id)"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_organ_matching_decisions_evaluation",
+          "columns": [
+            "evaluation_id",
+            "created_at"
+          ],
+          "unique": false
+        },
+        {
+          "name": "organ_matching_decisions_pkey",
+          "columns": [
+            "id"
+          ],
+          "unique": true
+        }
+      ]
+    },
+    "organ_route_cache": {
+      "columns": {
+        "origin_centre_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "destination_centre_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "provider": {
+          "type": "character varying(40)",
+          "nullable": false
+        },
+        "distance_meters": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "duration_seconds": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "geometry": {
+          "type": "jsonb",
+          "nullable": true
+        },
+        "calculated_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        }
+      },
+      "constraints": [
+        {
+          "name": "chk_organ_route_cache_destination_centre_id_nonnegative",
+          "definition": "CHECK (destination_centre_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_organ_route_cache_distance_meters_nonnegative",
+          "definition": "CHECK (distance_meters BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_organ_route_cache_duration_seconds_nonnegative",
+          "definition": "CHECK (duration_seconds BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_organ_route_cache_origin_centre_id_nonnegative",
+          "definition": "CHECK (origin_centre_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "fk_organ_route_cache_destination",
+          "definition": "FOREIGN KEY (destination_centre_id) REFERENCES organ_transplant_centres (id) ON DELETE CASCADE"
+        },
+        {
+          "name": "fk_organ_route_cache_origin",
+          "definition": "FOREIGN KEY (origin_centre_id) REFERENCES organ_transplant_centres (id) ON DELETE CASCADE"
+        },
+        {
+          "name": "organ_route_cache_pkey",
+          "definition": "PRIMARY KEY (origin_centre_id, destination_centre_id, provider)"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "organ_route_cache_pkey",
+          "columns": [
+            "origin_centre_id",
+            "destination_centre_id",
+            "provider"
+          ],
+          "unique": true
+        }
+      ]
+    },
+    "organ_transports": {
+      "columns": {
+        "id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "request_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "origin_centre_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "destination_centre_id": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "authorized_by": {
+          "type": "bigint",
+          "nullable": false
+        },
+        "authorized_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        },
+        "status": {
+          "type": "text",
+          "nullable": false
+        },
+        "status_history": {
+          "type": "jsonb",
+          "nullable": false
+        },
+        "notes": {
+          "type": "character varying(500)",
+          "nullable": true
+        },
+        "created_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        },
+        "updated_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        }
+      },
+      "constraints": [
+        {
+          "name": "chk_organ_transports_authorized_by_nonnegative",
+          "definition": "CHECK (authorized_by BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_organ_transports_destination_centre_id_nonnegative",
+          "definition": "CHECK (destination_centre_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_organ_transports_origin_centre_id_nonnegative",
+          "definition": "CHECK (origin_centre_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_organ_transports_request_id_nonnegative",
+          "definition": "CHECK (request_id BETWEEN 0 AND 4294967295)"
+        },
+        {
+          "name": "chk_organ_transports_status_enum",
+          "definition": "CHECK (status IN ('authorized', 'in_transit', 'delivered', 'cancelled'))"
+        },
+        {
+          "name": "fk_organ_transports_authorizer",
+          "definition": "FOREIGN KEY (authorized_by) REFERENCES users (id) ON DELETE RESTRICT"
+        },
+        {
+          "name": "fk_organ_transports_dest",
+          "definition": "FOREIGN KEY (destination_centre_id) REFERENCES organ_transplant_centres (id) ON DELETE RESTRICT"
+        },
+        {
+          "name": "fk_organ_transports_origin",
+          "definition": "FOREIGN KEY (origin_centre_id) REFERENCES organ_transplant_centres (id) ON DELETE RESTRICT"
+        },
+        {
+          "name": "fk_organ_transports_request",
+          "definition": "FOREIGN KEY (request_id) REFERENCES organ_requests (id) ON DELETE CASCADE"
+        },
+        {
+          "name": "organ_transports_pkey",
+          "definition": "PRIMARY KEY (id)"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_organ_transports_request",
+          "columns": [
+            "request_id"
+          ],
+          "unique": false
+        },
+        {
+          "name": "idx_organ_transports_status",
+          "columns": [
+            "status"
+          ],
+          "unique": false
+        },
+        {
+          "name": "organ_transports_pkey",
+          "columns": [
+            "id"
+          ],
+          "unique": true
+        }
+      ]
+    },
+    "demo_seed_metadata": {
+      "columns": {
+        "dataset_key": {
+          "type": "character varying(80)",
+          "nullable": false
+        },
+        "schema_version": {
+          "type": "integer",
+          "nullable": false
+        },
+        "record_summary": {
+          "type": "jsonb",
+          "nullable": false
+        },
+        "seeded_at": {
+          "type": "timestamp with time zone",
+          "nullable": false
+        }
+      },
+      "constraints": [
+        {
+          "name": "demo_seed_metadata_pkey",
+          "definition": "PRIMARY KEY (dataset_key)"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "demo_seed_metadata_pkey",
+          "columns": [
+            "dataset_key"
+          ],
+          "unique": true
+        }
+      ]
+    }
+  },
+  "triggers": [
+    "trg_appointments_updated_at",
+    "trg_blood_requests_updated_at",
+    "trg_blood_stock_last_updated",
+    "trg_inter_bank_requests_updated_at",
+    "trg_organ_inventory_updated_at",
+    "trg_organ_pledges_updated_at",
+    "trg_organ_requests_updated_at",
+    "trg_organ_transplant_centres_updated_at",
+    "trg_organ_transports_updated_at",
+    "trg_organizations_updated_at",
+    "trg_users_updated_at"
+  ],
+  "migrationLedger": {
+    "table": "schema_migrations",
+    "columns": {
+      "version": {
+        "type": "integer",
+        "nullable": false
+      },
+      "name": {
+        "type": "text",
+        "nullable": false
+      },
+      "checksum": {
+        "type": "character(64)",
+        "nullable": false
+      },
+      "applied_at": {
+        "type": "timestamp with time zone",
+        "nullable": false
+      }
+    },
+    "constraints": [
+      {
+        "name": "schema_migrations_pkey",
+        "definition": "PRIMARY KEY (version)"
+      }
+    ],
+    "indexes": [
+      {
+        "name": "schema_migrations_pkey",
+        "columns": [
+          "version"
+        ],
+        "unique": true
+      }
+    ]
+  }
+}

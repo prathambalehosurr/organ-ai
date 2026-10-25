@@ -16,6 +16,7 @@ export const AUDIT_ACTIONS = {
     'auth.password_reset_requested': 'A password reset link was requested for {email}',
     'auth.password_reset': 'Reset their password with an emailed link',
     'user.status': 'Set the account of {name} to {status}',
+    'user.organization_review': 'Reviewed registration for {organization}: {previousStatus} to {newStatus}',
     'user.deleted': 'Deleted the account of {name} ({role})',
     // Donations
     'appointment.booked': 'Booked a donation at {bank} for {date}',
@@ -53,6 +54,9 @@ export const AUDIT_ACTIONS = {
     'organ.pledged': 'Registered an organ donation pledge for {organs}',
     'organ.revoked': 'Revoked their organ donation pledge',
     'organ.requested': 'Requested organ match for {organ_type} ({urgency}) at {hospital}, {district}',
+    'organ.inventory_created': 'Recorded unverified {organType} inventory item {inventoryId}',
+    'organ.inventory_withdrawn': 'Withdrew inventory item {inventoryId} from availability',
+    'organ.request_cancelled': 'Cancelled transplant request {requestId}',
     'organ.status_changed': 'Changed organ request status from {oldStatus} to {newStatus}',
     'organ.match_evaluated': 'Evaluated organ request {requestId} against retrieval event {eventId}',
     'organ.match_decision': 'Recorded a hospital logistics review decision for evaluation {evaluationId}',
@@ -60,8 +64,8 @@ export const AUDIT_ACTIONS = {
     'organ.centre_verified': 'Updated transplant-centre verification {centreId}',
     'organ.retrieval_event_created': 'Recorded retrieval event {eventId} for {organType}',
     'organ.retrieval_event_closed': 'Closed retrieval event {eventId}',
-    'organ.transport_authorized': 'Authorized organ transport for request {requestId} from {originName} to {destinationName}',
-    'organ.transport_status_changed': 'Changed organ transport status for request {requestId} to {status}',
+    'organ.transport_authorized': 'Created simulated transport record for request {requestId} from {originName} to {destinationName}',
+    'organ.transport_status_changed': 'Recorded simulated transport milestone for request {requestId}: {status}',
 };
 
 // Groups for the manager's filter: each lists the action prefixes it covers.

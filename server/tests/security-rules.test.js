@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { mkdtemp, readFile, writeFile, unlink, rmdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { sessionSecret } from '../config.js';
+import { clientOrigins, sessionSecret } from '../config.js';
 import { cleanText, isStrongPassword } from '../utils/validate.js';
 import { eventFrame } from '../utils/live.js';
 import { telephoneUrl } from '../../shared/urls.js';
@@ -22,6 +22,13 @@ test('Production refuses missing, published and short session secrets', () => {
     const secret = randomBytes(32).toString('hex');
     assert.equal(sessionSecret(secret, true), secret);
     assert.notEqual(sessionSecret(undefined, false), sessionSecret(undefined, false));
+});
+
+test('Local development accepts only the configured loopback origin and its localhost alias', () => {
+    assert.deepEqual(clientOrigins('http://localhost:5173', false), ['http://localhost:5173', 'http://127.0.0.1:5173']);
+    assert.deepEqual(clientOrigins('http://127.0.0.1:5173', false), ['http://127.0.0.1:5173', 'http://localhost:5173']);
+    assert.deepEqual(clientOrigins('https://demo.example.test', false), ['https://demo.example.test']);
+    assert.deepEqual(clientOrigins('http://localhost:5173', true), ['http://localhost:5173']);
 });
 
 test('Password validation prevents bcrypt byte truncation and supports stronger manager credentials', () => {

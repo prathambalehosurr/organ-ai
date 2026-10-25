@@ -42,28 +42,6 @@ test('Organ Security: Schema definition statements for organ tables extract clea
     }
 });
 
-test('Organ Security: Status transition state machine prevents illegal transitions', () => {
-    const ALLOWED_STATUS_TRANSITIONS = {
-        pending: ['approved', 'rejected'],
-        approved: ['matched', 'rejected'],
-        matched: ['transplanted', 'rejected'],
-        transplanted: [],
-        rejected: [],
-    };
-
-    // Valid transitions
-    assert.ok(ALLOWED_STATUS_TRANSITIONS.pending.includes('approved'));
-    assert.ok(ALLOWED_STATUS_TRANSITIONS.pending.includes('rejected'));
-    assert.ok(ALLOWED_STATUS_TRANSITIONS.approved.includes('matched'));
-    assert.ok(ALLOWED_STATUS_TRANSITIONS.matched.includes('transplanted'));
-
-    // Invalid transitions (must be blocked)
-    assert.ok(!ALLOWED_STATUS_TRANSITIONS.pending.includes('transplanted'));
-    assert.ok(!ALLOWED_STATUS_TRANSITIONS.rejected.includes('approved'));
-    assert.ok(!ALLOWED_STATUS_TRANSITIONS.rejected.includes('transplanted'));
-    assert.ok(!ALLOWED_STATUS_TRANSITIONS.transplanted.includes('pending'));
-});
-
 test('Organ Security: Role-based access control rules for organ requests and pledges', () => {
     const canViewAllRequests = (role) => ['admin', 'bloodbank'].includes(role);
     const canViewAllPledges = (role) => ['admin'].includes(role);
@@ -83,6 +61,23 @@ test('Organ Security: Role-based access control rules for organ requests and ple
     assert.equal(canViewAllRequests('admin'), true);
     assert.equal(canViewAllPledges('admin'), true);
     assert.equal(canSubmitRequest('admin'), true);
+});
+
+test('Organ recipient demo identity uses the existing recipient role and dashboard', async () => {
+    const registration = await readFile(new URL('../../src/pages/Register.jsx', import.meta.url), 'utf8');
+    const authRoute = await readFile(new URL('../routes/auth.js', import.meta.url), 'utf8');
+    const schema = await readFile(new URL('../schema.sql', import.meta.url), 'utf8');
+    const app = await readFile(new URL('../../src/App.jsx', import.meta.url), 'utf8');
+    const recipientDashboard = await readFile(new URL('../../src/pages/recipient/RecipientDashboard.jsx', import.meta.url), 'utf8');
+    const demoSeeder = await readFile(new URL('../scripts/seed-karnataka-demo.js', import.meta.url), 'utf8');
+
+    assert.match(registration, /id: 'recipient', label: 'Recipient'/);
+    assert.match(registration, /I need blood or an organ request for a patient/);
+    assert.match(authRoute, /const SELF_REGISTER_ROLES = \[[^\]]*'recipient'/s);
+    assert.match(schema, /ENUM\([^)]*'recipient'/);
+    assert.match(app, /recipient: safeLazy\(\(\) => import\('\.\/pages\/recipient\/RecipientDashboard\.jsx'\)\)/);
+    assert.match(recipientDashboard, /<OrganRequestSection \/>/);
+    assert.match(demoSeeder, /key: 'organ_recipient', role: 'recipient', status: 'approved',[^\n]*email: 'organ-recipient@demo\.local'/);
 });
 
 test('Organ Compliance: Disclaimers prevent misrepresentation of official government status and provide NOTTO portal integration', async () => {

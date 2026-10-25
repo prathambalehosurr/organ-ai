@@ -213,6 +213,7 @@ test('Geoapify: handles missing API key without calling network or throwing', as
 
     const singleRoute = await fetchGeoapifyRoute(mockOrigin, mockDest, { apiKey: '', fetchImpl: mockFetch });
     assert.equal(singleRoute.status, 'unavailable');
+    assert.equal(singleRoute.reason, 'missing_key');
     assert.equal(networkCalled, false);
 
     const matrixRoute = await fetchGeoapifyMatrix(mockOrigin, [mockDest], { apiKey: null, fetchImpl: mockFetch });
@@ -236,7 +237,7 @@ test('Geoapify: handles provider errors, rate limits, and network timeouts grace
         now: () => '2026-10-20T00:00:00.000Z',
         fetchImpl: async () => ({ ok: false, status: 401, json: async () => ({ message: 'private-invalid-test-key rejected' }) }),
     });
-    assert.deepEqual(invalidCredential, { status: 'unavailable', provider: 'Geoapify', calculated_at: '2026-10-20T00:00:00.000Z', http_status: 401 });
+    assert.deepEqual(invalidCredential, { status: 'unavailable', reason: 'api_error', provider: 'Geoapify', calculated_at: '2026-10-20T00:00:00.000Z', http_status: 401 });
     assert.equal(JSON.stringify(invalidCredential).includes('private-invalid-test-key'), false);
 
     // HTTP 500 Server Error
@@ -256,6 +257,7 @@ test('Geoapify: handles provider errors, rate limits, and network timeouts grace
         },
     });
     assert.equal(timedOut.status, 'unavailable');
+    assert.equal(timedOut.reason, 'timeout');
 
     // Malformed JSON / missing geometry
     const malformed = await fetchGeoapifyRoute(mockOrigin, mockDest, {
@@ -267,6 +269,7 @@ test('Geoapify: handles provider errors, rate limits, and network timeouts grace
         }),
     });
     assert.equal(malformed.status, 'unavailable');
+    assert.equal(malformed.reason, 'invalid_response');
     assert.equal(malformed.distance_meters, undefined);
 
     const malformedGeometry = await fetchGeoapifyRoute(mockOrigin, mockDest, {
@@ -282,7 +285,7 @@ test('Geoapify: handles provider errors, rate limits, and network timeouts grace
         apiKey: 'key', fetchImpl: async () => { throw new Error('must not call provider'); },
     });
     assert.equal(invalidCoordinates.status, 'unavailable');
-    assert.equal(invalidCoordinates.error, 'Invalid coordinates');
+    assert.equal(invalidCoordinates.reason, 'invalid_coordinates');
 
     const validMultiLine = await fetchGeoapifyRoute(mockOrigin, mockDest, {
         apiKey: 'key', fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ features: [{

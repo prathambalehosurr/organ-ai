@@ -1,8 +1,7 @@
 import { useState } from 'react';
-import { api } from '../api.js';
-import { Alert, Badge, Card, Empty, Field, Loading, TableWrap } from './ui.jsx';
+import { Badge, Card, Empty, Loading, TableWrap } from './ui.jsx';
 import { formatDate } from '../constants.js';
-import { useAction, useApi } from '../hooks.js';
+import { useApi } from '../hooks.js';
 import { useI18n } from '../i18n.jsx';
 import OrganTransportSection from './OrganTransportSection.jsx';
 
@@ -14,28 +13,8 @@ export default function OrganRegistryAdmin() {
     const pledgesApi = useApi('/organs/pledges');
     const requestsApi = useApi('/organs/requests');
 
-    const updateStatus = useAction();
-    const [selectedReq, setSelectedReq] = useState(null);
-    const [newStatus, setNewStatus] = useState('approved');
-    const [rejectionReason, setRejectionReason] = useState('');
-
     const pledges = pledgesApi.data?.pledges || [];
     const requests = requestsApi.data?.requests || [];
-
-    const handleStatusUpdate = async (e) => {
-        e.preventDefault();
-        if (!selectedReq) return;
-        const res = await updateStatus.run(() =>
-            api(`/organs/requests/${selectedReq.id}/status`, {
-                method: 'PUT',
-                body: { status: newStatus, rejection_reason: rejectionReason },
-            })
-        );
-        if (res) {
-            setSelectedReq(null);
-            requestsApi.reload();
-        }
-    };
 
     return (
         <div className="stack">
@@ -59,11 +38,9 @@ export default function OrganRegistryAdmin() {
                     className={`btn btn-sm ${subTab === 'transports' ? 'btn-primary' : 'btn-ghost'}`}
                     onClick={() => setSubTab('transports')}
                 >
-                    {t('Organ Transports & Routing')}
+                    {t('Simulated Organ Transport & Demo Routes')}
                 </button>
             </div>
-
-            <Alert message={updateStatus.message} onClose={() => updateStatus.setMessage(null)} />
 
             {subTab === 'pledges' ? (
                 <Card title={t('Karnataka Organ & Tissue Donor Pledges')}>
@@ -73,7 +50,6 @@ export default function OrganRegistryAdmin() {
                         <Empty message={t('No organ pledges registered yet.')} />
                     ) : (
                         <TableWrap>
-                            <table>
                                 <thead>
                                     <tr>
                                         <th>{t('Date')}</th>
@@ -117,48 +93,12 @@ export default function OrganRegistryAdmin() {
                                         );
                                     })}
                                 </tbody>
-                            </table>
                         </TableWrap>
                     )}
                 </Card>
             ) : subTab === 'requests' ? (
                 <Card title={t('Hospital Organ Match Requests')}>
-                    {selectedReq && (
-                        <div style={{ background: 'var(--surface-sunken, #f8f6f5)', padding: '1rem', borderRadius: '8px', marginBottom: '1.5rem', border: '1px solid var(--border, #e5e0dc)' }}>
-                            <h3>{t('Update Request Status')} - #{selectedReq.id} ({selectedReq.organ_type})</h3>
-                            <form onSubmit={handleStatusUpdate} className="stack" style={{ marginTop: '0.75rem' }}>
-                                <div className="form-grid">
-                                    <Field label={t('Status')}>
-                                        <select value={newStatus} onChange={(e) => setNewStatus(e.target.value)}>
-                                            <option value="pending">{t('Pending')}</option>
-                                            <option value="approved">{t('Approved')}</option>
-                                            <option value="matched">{t('Matched')}</option>
-                                            <option value="transplanted">{t('Transplanted')}</option>
-                                            <option value="rejected">{t('Rejected')}</option>
-                                        </select>
-                                    </Field>
-                                    {newStatus === 'rejected' && (
-                                        <Field label={t('Rejection reason')}>
-                                            <input
-                                                required
-                                                value={rejectionReason}
-                                                onChange={(e) => setRejectionReason(e.target.value)}
-                                                placeholder={t('Reason')}
-                                            />
-                                        </Field>
-                                    )}
-                                </div>
-                                <div style={{ display: 'flex', gap: '0.5rem' }}>
-                                    <button type="submit" className="btn btn-primary" disabled={updateStatus.busy}>
-                                        {updateStatus.busy ? t('Saving…') : t('Save changes')}
-                                    </button>
-                                    <button type="button" className="btn btn-ghost" onClick={() => setSelectedReq(null)}>
-                                        {t('Cancel')}
-                                    </button>
-                                </div>
-                            </form>
-                        </div>
-                    )}
+                    <p role="note" className="muted small">{t('Legacy organ request status changes are temporarily unavailable. Existing statuses remain historical records.')}</p>
 
                     {requestsApi.loading ? (
                         <Loading />
@@ -166,7 +106,6 @@ export default function OrganRegistryAdmin() {
                         <Empty message={t('No organ requests registered.')} />
                     ) : (
                         <TableWrap>
-                            <table>
                                 <thead>
                                     <tr>
                                         <th>{t('Date')}</th>
@@ -205,17 +144,6 @@ export default function OrganRegistryAdmin() {
                                             </td>
                                             <td>
                                                 <div style={{ display: 'flex', gap: '0.35rem' }}>
-                                                    <button
-                                                        type="button"
-                                                        className="btn btn-xs btn-secondary"
-                                                        onClick={() => {
-                                                            setSelectedReq(r);
-                                                            setNewStatus(r.status);
-                                                            setRejectionReason(r.rejection_reason || '');
-                                                        }}
-                                                    >
-                                                        {t('Update')}
-                                                    </button>
                                                     {['approved', 'matched'].includes(r.status) && (
                                                         <button
                                                             type="button"
@@ -225,7 +153,7 @@ export default function OrganRegistryAdmin() {
                                                                 setSubTab('transports');
                                                             }}
                                                         >
-                                                            {t('Transport')}
+                                                            {t('Show demo transport workspace')}
                                                         </button>
                                                     )}
                                                 </div>
@@ -233,7 +161,6 @@ export default function OrganRegistryAdmin() {
                                         </tr>
                                     ))}
                                 </tbody>
-                            </table>
                         </TableWrap>
                     )}
                 </Card>

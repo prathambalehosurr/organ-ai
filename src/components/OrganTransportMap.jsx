@@ -4,6 +4,10 @@ import 'leaflet/dist/leaflet.css';
 import { formatDateTime } from '../constants.js';
 import { useI18n } from '../i18n.jsx';
 
+const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+}[character]));
+
 function createCustomPin(color, label) {
     return L.divIcon({
         className: 'custom-map-pin',
@@ -27,7 +31,17 @@ export default function OrganTransportMap({
     const routeLayerRef = useRef(null);
     const [tilesFailed, setTilesFailed] = useState(false);
 
-    const isAvailable = route?.status === 'available' && Number.isFinite(route?.distance_meters) && Number.isFinite(route?.duration_seconds);
+    const isAvailable = route?.status === 'available' && Number.isFinite(route?.distance_meters) && Number.isFinite(route?.duration_seconds) &&
+        (route.geometry?.type === 'LineString' || route.geometry?.type === 'MultiLineString');
+    const routeUnavailableMessage = route?.reason === 'missing_key'
+        ? t('Geoapify is not configured. Add GEOAPIFY_API_KEY to server/.env to enable live demo routing.')
+        : route?.reason === 'timeout'
+            ? t('Geoapify routing timed out. No road route was calculated.')
+            : route?.reason === 'invalid_response'
+                ? t('Geoapify returned an invalid route. No road route was calculated.')
+                : route?.reason === 'api_error'
+                    ? t('Geoapify could not calculate this route. Check the server API key and provider availability.')
+                    : t('Geoapify road routing could not be calculated. No road ETA or road distance is displayed.');
     const distanceKm = isAvailable ? (route.distance_meters / 1000).toFixed(3) : null;
     const durationMin = isAvailable ? Math.floor(route.duration_seconds / 60) : null;
     const straightLineKm = Number.isFinite(straightLineMeters) ? (straightLineMeters / 1000).toFixed(1) : null;
@@ -72,7 +86,7 @@ export default function OrganTransportMap({
                 icon: createCustomPin('#16a34a', 'A'),
                 title: origin.name || t('Origin Hospital'),
             }).addTo(map);
-            originMarker.bindPopup(`<strong>${t('Origin (Retrieval Hospital)')}</strong><br/>${origin.name || ''}<br/><small>${origin.latitude.toFixed(5)}, ${origin.longitude.toFixed(5)}</small>`);
+            originMarker.bindPopup(`<strong>${escapeHtml(t('Demo origin (retrieval centre)'))}</strong><br/>${escapeHtml(origin.name)}<br/><small>${origin.latitude.toFixed(5)}, ${origin.longitude.toFixed(5)}</small>`);
             markers.push(originMarker);
         }
 
@@ -81,7 +95,7 @@ export default function OrganTransportMap({
                 icon: createCustomPin('#dc2626', 'B'),
                 title: destination.name || t('Destination Hospital'),
             }).addTo(map);
-            destMarker.bindPopup(`<strong>${t('Destination (Transplant Hospital)')}</strong><br/>${destination.name || ''}<br/><small>${destination.latitude.toFixed(5)}, ${destination.longitude.toFixed(5)}</small>`);
+            destMarker.bindPopup(`<strong>${escapeHtml(t('Demo destination (candidate hospital)'))}</strong><br/>${escapeHtml(destination.name)}<br/><small>${destination.latitude.toFixed(5)}, ${destination.longitude.toFixed(5)}</small>`);
             markers.push(destMarker);
         }
 
@@ -143,6 +157,8 @@ export default function OrganTransportMap({
             {/* Map Container */}
             <div
                 ref={mapContainerRef}
+                role="region"
+                aria-label={t('Interactive demo road route map')}
                 style={{
                     height: '380px',
                     width: '100%',
@@ -171,11 +187,11 @@ export default function OrganTransportMap({
                     border: '1px solid var(--border, #e5e0dc)',
                 }}>
                     <div>
-                        <div className="muted small">{t('Road Distance')}</div>
+                        <div className="muted small">{t('Demo road distance')}</div>
                         <div style={{ fontSize: '1.2rem', fontWeight: 600 }}>{distanceKm} km {t('road')}</div>
                     </div>
                     <div>
-                        <div className="muted small">{t('Estimated Road Duration')}</div>
+                        <div className="muted small">{t('Estimated demo driving time')}</div>
                         <div style={{ fontSize: '1.2rem', fontWeight: 600 }}>{durationMin} min {route.duration_seconds % 60} sec {t('estimated')}</div>
                     </div>
                     <div>
@@ -203,7 +219,7 @@ export default function OrganTransportMap({
                         {t('Road routing unavailable')}
                     </strong>
                     <div style={{ fontSize: '0.9rem', lineHeight: 1.4 }}>
-                        {t('Geoapify road routing could not be calculated. No road ETA or road distance is displayed.')}
+                        {routeUnavailableMessage}
                     </div>
                     {straightLineKm && (
                         <div style={{ marginTop: '0.4rem', fontSize: '0.85rem', fontWeight: 500 }}>
@@ -223,7 +239,7 @@ export default function OrganTransportMap({
                 fontSize: '0.85rem',
             }}>
                 <div className="muted" style={{ maxWidth: '640px' }}>
-                    {t('Travel times are road routing estimates from Geoapify; they do not represent guaranteed transit times, emergency sirens, or live traffic conditions.')}
+                    {t('Demo driving-time estimate from Geoapify; not an actual transport duration, clinical time limit, guaranteed travel time, or live traffic estimate.')}
                 </div>
                 {externalMapUrl && (
                     <a
@@ -233,7 +249,7 @@ export default function OrganTransportMap({
                         className="btn btn-sm btn-secondary"
                         style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
                     >
-                        <span>{t('Open route in external map')}</span> &rarr;
+                        <span>{t('Open demo route in external map')}</span> &rarr;
                     </a>
                 )}
             </div>

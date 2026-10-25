@@ -24,6 +24,8 @@ const DASHBOARDS = {
     donor: safeLazy(() => import('./pages/donor/DonorDashboard.jsx')),
     recipient: safeLazy(() => import('./pages/recipient/RecipientDashboard.jsx')),
     bloodbank: safeLazy(() => import('./pages/bank/BloodBankDashboard.jsx')),
+    hospital: safeLazy(() => import('./pages/transplant/TransplantDashboard.jsx')),
+    organ_bank: safeLazy(() => import('./pages/transplant/TransplantDashboard.jsx')),
     admin: safeLazy(() => import('./pages/manager/ManagerDashboard.jsx')),
 };
 const Profile = safeLazy(() => import('./pages/Profile.jsx'));

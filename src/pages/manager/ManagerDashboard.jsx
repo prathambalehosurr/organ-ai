@@ -12,12 +12,13 @@ import ManagerStock from './ManagerStock.jsx';
 import Statistics from './Statistics.jsx';
 import OrganRegistryAdmin from '../../components/OrganRegistryAdmin.jsx';
 import OrganMatching from '../../components/OrganMatching.jsx';
+import OrganRequestsPanel from '../../components/OrganRequestsPanel.jsx';
 
 export default function ManagerDashboard() {
     const { t } = useI18n();
     const [tab, goTo] = useSection();
     const summary = useApi('/reports/summary');
-    const pendingBanks = useApi('/users?role=bloodbank&status=pending');
+    const pendingBanks = useApi('/users/approvals?state=pending');
     const { reload: reloadSummary } = summary;
     const { reload: reloadPending } = pendingBanks;
     const reloadAll = useCallback(() => { reloadSummary(); reloadPending(); }, [reloadSummary, reloadPending]);
@@ -35,8 +36,9 @@ export default function ManagerDashboard() {
             {tab === 'overview' && <Overview summary={summary} pendingBanks={pendingBanks.data?.length ?? 0} goTo={goTo} />}
             {tab === 'statistics' && <Statistics />}
             {tab === 'stock' && <ManagerStock />}
-            {tab === 'approvals' && <Approvals state={pendingBanks} onChange={reloadAll} />}
+            {tab === 'approvals' && <Approvals onChange={reloadAll} />}
             {tab === 'organs' && <OrganRegistryAdmin />}
+            {tab === 'organ-requests' && <OrganRequestsPanel />}
             {tab === 'organ-matching' && <OrganMatching />}
             {tab === 'users' && <Users onChange={reloadAll} />}
             {tab === 'activity' && <Activity />}
@@ -60,15 +62,15 @@ function Overview({ summary, pendingBanks, goTo }) {
             <div className="stats">
                 <Stat label={t('Donors')} value={countUsers(s.users, 'donor')} />
                 <Stat label={t('Recipients')} value={countUsers(s.users, 'recipient')} />
-                <Stat label={t('Approved blood banks')} value={countUsers(s.users, 'bloodbank')}
-                    hint={pendingBanks ? t('{count} waiting for approval', { count: pendingBanks }) : undefined} tone={pendingBanks ? 'warn' : undefined} />
+                    <Stat label={t('Approved blood banks')} value={countUsers(s.users, 'bloodbank')}
+                    hint={pendingBanks ? t('{count} organization registration(s) waiting for approval', { count: pendingBanks }) : undefined} tone={pendingBanks ? 'warn' : undefined} />
                 <Stat label={t('Units in all banks')} value={totalUnits} />
                 <Stat label={t('Donations this month')} value={s.donations.total} />
                 <Stat label={t('Requests pending')} value={pendingRequests} tone={pendingRequests ? 'warn' : undefined} />
             </div>
             {pendingBanks > 0 && (
                 <div className="alert alert-info">
-                    {t('{count} blood bank(s) are waiting for approval.', { count: pendingBanks })}{' '}
+                    {t('{count} organization registration(s) are waiting for approval.', { count: pendingBanks })}{' '}
                     <button type="button" className="link" onClick={() => goTo('approvals')}>{t('Review now')}</button>
                 </div>
             )}
@@ -96,42 +98,74 @@ function Overview({ summary, pendingBanks, goTo }) {
     );
 }
 
-function Approvals({ state, onChange }) {
+function Approvals({ onChange }) {
     const { t } = useI18n();
     const action = useAction();
+    const [filter, setFilter] = useState('pending');
+    const [search, setSearch] = useState('');
+    const [selectedId, setSelectedId] = useState(null);
+    const [reason, setReason] = useState('');
+    const [correctionsText, setCorrectionsText] = useState('');
+    const query = new URLSearchParams({ state: filter, ...(search ? { search } : {}) });
+    const state = useApi(`/users/approvals?${query}`);
+    const rows = state.data || [];
+    const selected = rows.find((row) => row.id === selectedId) || rows[0];
 
-    async function decide(bank, status) {
-        const ok = await action.run(() => api(`/users/${bank.id}/status`, { method: 'PATCH', body: { status } }));
-        if (ok) onChange();
+    async function decide(decision) {
+        if (!selected) return;
+        const corrections = correctionsText.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+        const ok = await action.run(() => api(`/users/${selected.id}/registration-review`, {
+            method: 'PATCH', body: { decision, reason: reason.trim(), corrections },
+        }));
+        if (ok) {
+            setSelectedId(null); setReason(''); setCorrectionsText('');
+            state.reload(); onChange();
+        }
     }
 
     return (
-        <Card title={t('Blood banks waiting for approval')}>
+        <Card title={t('Organization registration approvals')}>
             <Alert message={action.message} onClose={() => action.setMessage(null)} />
+            <div className="filters" style={{ marginBottom: '1rem' }}>
+                <select value={filter} onChange={(event) => { setFilter(event.target.value); setSelectedId(null); }} aria-label={t('Registration status')}>
+                    <option value="pending">{t('Pending')}</option><option value="needs_information">{t('Needs information')}</option>
+                    <option value="approved">{t('Approved')}</option><option value="rejected">{t('Rejected')}</option>
+                </select>
+                <input className="search" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t('Search organization or registration number')} aria-label={t('Search organization or registration number')} />
+            </div>
             {state.loading && !state.data && <Loading />}
-            {state.data && !state.data.length && <Empty>{t('No blood bank is waiting for approval.')}</Empty>}
-            {state.data?.length > 0 && (
+            {state.error && <Alert message={{ type: 'error', text: state.error }} />}
+            {!state.loading && rows.length === 0 && <Empty>{t('No organization registrations match this filter.')}</Empty>}
+            {rows.length > 0 && <div className="two-col">
                 <TableWrap>
-                    <thead>
-                        <tr><th>{t('Blood bank')}</th><th>{t('Contact')}</th><th>{t('Region')}</th><th>{t('Licence')}</th><th>{t('Registered')}</th><th>{t('Decision')}</th></tr>
-                    </thead>
-                    <tbody>
-                        {state.data.map((b) => (
-                            <tr key={b.id}>
-                                <td><strong>{b.name}</strong><div className="muted small">{b.address}</div></td>
-                                <td>{b.email}<div className="muted small">{b.phone}</div></td>
-                                <td>{b.region}</td>
-                                <td>{b.profile?.license_number || '-'}</td>
-                                <td>{formatDate(b.created_at)}</td>
-                                <td className="actions">
-                                    <button type="button" className="btn btn-sm btn-primary" disabled={action.busy} onClick={() => decide(b, 'approved')}>{t('Approve')}</button>
-                                    <button type="button" className="btn btn-sm btn-ghost" disabled={action.busy} onClick={() => decide(b, 'rejected')}>{t('Reject')}</button>
-                                </td>
-                            </tr>
-                        ))}
-                    </tbody>
+                    <thead><tr><th>{t('Organization')}</th><th>{t('Registration number')}</th><th>{t('Status')}</th><th>{t('Submitted')}</th></tr></thead>
+                    <tbody>{rows.map((row) => <tr key={row.id}>
+                        <td><button className="link" type="button" onClick={() => { setSelectedId(row.id); setReason(''); setCorrectionsText(''); }}>{row.name}</button><div className="muted small">{t(row.organization_type)}</div></td>
+                        <td>{row.registration_identifier || row.profile?.license_number || t('Not provided')}</td><td><Badge value={row.review_state} /></td><td>{formatDate(row.created_at)}</td>
+                    </tr>)}</tbody>
                 </TableWrap>
-            )}
+                {selected && <Card title={t('Review {name}', { name: selected.name })}>
+                    <dl className="detail-list">
+                        <dt>{t('Contact')}</dt><dd>{selected.email} · {selected.phone || t('Not provided')}</dd>
+                        <dt>{t('Address')}</dt><dd>{selected.address || t('Not provided')}</dd>
+                        <dt>{t('Region')}</dt><dd>{selected.region || t('Not provided')}</dd>
+                        <dt>{t('Registration identifier')}</dt><dd>{selected.registration_identifier || selected.profile?.license_number || t('Not provided')}</dd>
+                        <dt>{t('Document verification')}</dt><dd>{t('Not independently verified')}</dd>
+                        {selected.profile?.organization_review?.corrections?.length > 0 && <><dt>{t('Requested corrections')}</dt><dd>{selected.profile.organization_review.corrections.join(', ')}</dd></>}
+                        {selected.profile?.organization_review?.reason && <><dt>{t('Previous review note')}</dt><dd>{selected.profile.organization_review.reason}</dd></>}
+                    </dl>
+                    {['pending', 'needs_information'].includes(selected.review_state) && <div className="stack">
+                        <Field label={t('Reason (required for rejection)')}><textarea maxLength="500" value={reason} onChange={(event) => setReason(event.target.value)} /></Field>
+                        <Field label={t('Corrections requested (one per line)')}><textarea maxLength="2000" value={correctionsText} onChange={(event) => setCorrectionsText(event.target.value)} /></Field>
+                        <div className="actions">
+                            <button type="button" className="btn btn-primary" disabled={action.busy} onClick={() => decide('approved')}>{t('Approve registration')}</button>
+                            <button type="button" className="btn btn-ghost" disabled={action.busy || !reason.trim()} onClick={() => decide('rejected')}>{t('Reject')}</button>
+                            <button type="button" className="btn btn-ghost" disabled={action.busy || !correctionsText.trim()} onClick={() => decide('needs_information')}>{t('Request information')}</button>
+                        </div>
+                    </div>}
+                </Card>}
+            </div>}
+            <p className="muted small">{t('Approval records registration status only. It does not verify submitted credentials or documents.')}</p>
         </Card>
     );
 }
@@ -145,7 +179,9 @@ function Users({ onChange }) {
     const [confirmDelete, setConfirmDelete] = useState(null);
 
     async function setStatus(u, status) {
-        const ok = await action.run(() => api(`/users/${u.id}/status`, { method: 'PATCH', body: { status } }));
+        const ok = await action.run(() => ['bloodbank', 'hospital', 'organ_bank'].includes(u.role) && status === 'approved'
+            ? api(`/users/${u.id}/registration-review`, { method: 'PATCH', body: { decision: 'approved' } })
+            : api(`/users/${u.id}/status`, { method: 'PATCH', body: { status } }));
         if (ok) { users.reload(); onChange(); }
     }
 

@@ -1,7 +1,6 @@
 // Removes data created by the automated API tests: accounts with emails ending in @test.local
-// (their appointments, donations, stock, requests and notifications go with them through
-// ON DELETE CASCADE), the registration notices those accounts sent to the manager, and the
-// audit rows about them.
+// (their appointments, donations, stock and notifications go with them through ON DELETE
+// CASCADE), their organization-owned transplant records, registration notices, and audit rows.
 import { pathToFileURL } from 'node:url';
 import { pool, query } from '../db.js';
 import { config } from '../config.js';
@@ -31,6 +30,11 @@ export async function cleanTestData() {
          WHERE category = 'registration'
            AND (JSON_UNQUOTE(JSON_EXTRACT(params, '$.name')) IN (?) OR message REGEXP ?)`,
         [TEST_NAMES, `^(${TEST_NAMES.join('|')}) registered`]);
+    await query(`DELETE FROM organ_requests WHERE organization_id IN
+        (SELECT id FROM organizations WHERE created_by IN (SELECT id FROM users WHERE email LIKE '%@test.local'))`);
+    await query(`DELETE FROM organ_inventory WHERE organization_id IN
+        (SELECT id FROM organizations WHERE created_by IN (SELECT id FROM users WHERE email LIKE '%@test.local'))`);
+    await query(`DELETE FROM organizations WHERE created_by IN (SELECT id FROM users WHERE email LIKE '%@test.local')`);
     const users = await query("DELETE FROM users WHERE email LIKE '%@test.local'");
     return { users: users.affectedRows, notices: notices.affectedRows };
 }

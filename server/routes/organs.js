@@ -4,19 +4,41 @@ import { authenticate, requireRole } from '../middleware/auth.js';
 import { audit } from '../utils/audit.js';
 import { HttpError, ah, parseId } from '../utils/http.js';
 import { today } from '../utils/rules.js';
-import { notify, notifyRole } from '../utils/notify.js';
+import { notifyRole } from '../utils/notify.js';
 import { cleanText, ORGAN_TYPES, phoneNumber, URGENCY } from '../utils/validate.js';
 import { BLOOD_TYPES } from '../utils/rules.js';
 import rateLimit from 'express-rate-limit';
+import { randomUUID } from 'node:crypto';
 import { config } from '../config.js';
 import { withTransaction } from '../db.js';
-import { evaluateCentres, fetchRoadRoute, fetchGeoapifyMatrix, normalizeCoordinates, haversineDistanceMeters, generateExternalMapUrl } from '../utils/organMatching.js';
+import { canTransitionTransport, evaluateCentres, fetchRoadRoute, fetchGeoapifyMatrix, requireMatchingRuleSet, isTransportParticipant, normalizeCoordinates, validRouteGeometry, haversineDistanceMeters, generateExternalMapUrl } from '../utils/organMatching.js';
+import { listLegacyBankRequests, rejectLegacyOrganStatusMutation } from '../utils/legacyOrganRequests.js';
+import { getCachedOrganRoute, saveCachedOrganRoute } from '../utils/organRouteCache.js';
 
 const router = Router();
 router.use(authenticate);
 const matchingRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
 const RULE_VERSION = 'prototype-disabled-v1';
 const STAFF_ROLES = ['admin', 'bloodbank'];
+let organizationIdColumn;
+
+async function legacyRequestPredicate(alias) {
+    organizationIdColumn ??= query(`SELECT 1 FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'organ_requests' AND COLUMN_NAME = 'organization_id' LIMIT 1`)
+        .then((rows) => rows.length > 0);
+    return await organizationIdColumn ? `${alias ? `${alias}.` : ''}organization_id IS NULL` : '1 = 1';
+}
+
+function cachedRoute(row) {
+    if (!row) return null;
+    let geometry;
+    try { geometry = typeof row.geometry === 'string' ? JSON.parse(row.geometry) : row.geometry; } catch { return null; }
+    const distance = Number(row.distance_meters);
+    const duration = Number(row.duration_seconds);
+    if (!validRouteGeometry(geometry) || !Number.isFinite(distance) || distance < 0 || !Number.isFinite(duration) || duration < 0) return null;
+    return { status: 'available', provider: 'Geoapify', distance_meters: Math.round(distance),
+        duration_seconds: Math.ceil(duration), geometry, calculated_at: row.calculated_at };
+}
 
 function validateOrganList(value, { allowEmpty = true } = {}) {
     if (!Array.isArray(value) || value.some((organ) => !ORGAN_TYPES.includes(organ)) || (!allowEmpty && value.length === 0))
@@ -38,33 +60,15 @@ function parseInputId(value) {
 
 async function routeFor(origin, destination) {
     const apiKey = config.geoapifyApiKey;
-    const [cached] = await query(
-        `SELECT distance_meters, duration_seconds, geometry, calculated_at FROM organ_route_cache
-         WHERE origin_centre_id = ? AND destination_centre_id = ? AND provider = 'Geoapify'
-           AND calculated_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 15 MINUTE)`, [origin.id, destination.id]);
+    const cached = await getCachedOrganRoute(query, origin.id, destination.id);
     if (cached) {
-        let geometry = null;
-        if (cached.geometry) {
-            geometry = typeof cached.geometry === 'string' ? JSON.parse(cached.geometry) : cached.geometry;
-        }
-        return {
-            status: 'available',
-            provider: 'Geoapify',
-            distance_meters: cached.distance_meters,
-            duration_seconds: cached.duration_seconds,
-            geometry,
-            calculated_at: cached.calculated_at,
-        };
+        const route = cachedRoute(cached);
+        if (route) return route;
     }
-    if (!apiKey) return { status: 'unavailable', provider: null, calculated_at: null };
+    if (!apiKey) return { status: 'unavailable', reason: 'missing_key', provider: null, calculated_at: null };
     const result = await fetchRoadRoute(origin, destination, { apiKey });
     if (result.status === 'available') {
-        await query(
-            `INSERT INTO organ_route_cache (origin_centre_id, destination_centre_id, provider, distance_meters, duration_seconds, geometry, calculated_at)
-             VALUES (?, ?, 'Geoapify', ?, ?, ?, UTC_TIMESTAMP())
-             ON DUPLICATE KEY UPDATE distance_meters = VALUES(distance_meters), duration_seconds = VALUES(duration_seconds),
-                 geometry = VALUES(geometry), calculated_at = UTC_TIMESTAMP()`,
-            [origin.id, destination.id, result.distance_meters, result.duration_seconds, result.geometry ? JSON.stringify(result.geometry) : null]);
+        await saveCachedOrganRoute(query, origin.id, destination.id, result);
         result.calculated_at = new Date().toISOString();
     }
     return result;
@@ -136,10 +140,13 @@ router.patch('/matching/centres/:id', requireRole('admin'), ah(async (req, res) 
 }));
 
 router.get('/matching/events', requireRole(...STAFF_ROLES), ah(async (req, res) => {
+    const ownOnly = req.user.role === 'bloodbank';
     const events = await query(
         `SELECT e.id, e.centre_id, u.name AS centre_name, e.organ_type, e.is_active, e.created_at
          FROM organ_retrieval_events e JOIN organ_transplant_centres c ON c.id = e.centre_id
-         JOIN users u ON u.id = c.user_id WHERE e.is_active = 1 ORDER BY e.created_at DESC LIMIT 100`);
+         JOIN users u ON u.id = c.user_id
+         WHERE e.is_active = 1 AND u.status = 'approved' ${ownOnly ? 'AND c.user_id = ?' : ''}
+         ORDER BY e.created_at DESC LIMIT 100`, ownOnly ? [req.user.id] : []);
     res.json({ events });
 }));
 
@@ -179,20 +186,23 @@ router.post('/matching/events/:id/close', requireRole('admin'), ah(async (req, r
 router.post('/matching/requests/:id/evaluate', requireRole(...STAFF_ROLES), matchingRateLimit, ah(async (req, res) => {
     const requestId = parseId(req.params.id);
     const eventId = parseInputId(req.body?.event_id);
-    const [request] = await query('SELECT id, organ_type, status FROM organ_requests WHERE id = ?', [requestId]);
+    const legacyRequestFilter = await legacyRequestPredicate();
+    const [request] = await query(`SELECT id, organ_type, status FROM organ_requests
+        WHERE id = ? AND (? = 'admin' OR ${legacyRequestFilter})`, [requestId, req.user.role]);
     if (!request) throw new HttpError(404, 'Organ request not found');
     const [event] = await query(
         `SELECT e.id, e.organ_type, e.centre_id, c.latitude, c.longitude
          FROM organ_retrieval_events e JOIN organ_transplant_centres c ON c.id = e.centre_id
          JOIN users u ON u.id = c.user_id
          WHERE e.id = ? AND e.is_active = 1 AND u.status = 'approved' AND c.is_verified = 1
-           AND c.retrieval_authorized = 1 AND c.authorization_expires_on >= CURRENT_DATE()`, [eventId]);
+           AND c.retrieval_authorized = 1 AND c.authorization_expires_on >= CURRENT_DATE()
+           AND (? = 'admin' OR c.user_id = ?)`, [eventId, req.user.role, req.user.id]);
     if (!event) throw new HttpError(404, 'Verified retrieval event not found');
     if (event.organ_type !== request.organ_type) throw new HttpError(400, 'The retrieval event organ does not match the request');
     const origin = normalizeCoordinates(event.latitude, event.longitude);
     if (!origin) throw new HttpError(409, 'Retrieval centre coordinates are unavailable');
     const ruleSets = await query('SELECT rule_version, source_reference, definition, approval_status, effective_date, change_history FROM organ_matching_rule_sets ORDER BY created_at DESC');
-    const ruleSet = ruleSets.find((row) => row.rule_version === RULE_VERSION);
+    const ruleSet = requireMatchingRuleSet(ruleSets, RULE_VERSION);
     const centres = await query(
         `SELECT c.id, u.name, u.status AS account_status, c.latitude, c.longitude, c.organ_services,
                 c.is_verified, c.transplant_authorized, c.authorization_expires_on,
@@ -213,19 +223,11 @@ router.post('/matching/requests/:id/evaluate', requireRole(...STAFF_ROLES), matc
         await Promise.all(candidateCentres.map(async (centre) => {
             const destination = normalizeCoordinates(centre.latitude, centre.longitude);
             if (!destination) return;
-            const [cached] = await query(
-                `SELECT distance_meters, duration_seconds, geometry, calculated_at FROM organ_route_cache
-                 WHERE origin_centre_id = ? AND destination_centre_id = ? AND provider = 'Geoapify'
-                   AND calculated_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 15 MINUTE)`, [event.centre_id, centre.id]);
+            const cached = await getCachedOrganRoute(query, event.centre_id, centre.id);
             if (cached) {
-                routes.set(centre.id, {
-                    status: 'available',
-                    provider: 'Geoapify',
-                    distance_meters: cached.distance_meters,
-                    duration_seconds: cached.duration_seconds,
-                    geometry: typeof cached.geometry === 'string' ? JSON.parse(cached.geometry) : cached.geometry,
-                    calculated_at: cached.calculated_at,
-                });
+                const route = cachedRoute(cached);
+                if (route) routes.set(centre.id, route);
+                else uncached.push({ ...centre, destination });
             } else {
                 uncached.push({ ...centre, destination });
             }
@@ -241,12 +243,7 @@ router.post('/matching/requests/:id/evaluate', requireRole(...STAFF_ROLES), matc
                 const matrixRoute = matrixResults.get(centre.id);
                 if (matrixRoute && matrixRoute.status === 'available') {
                     routes.set(centre.id, matrixRoute);
-                    await query(
-                        `INSERT INTO organ_route_cache (origin_centre_id, destination_centre_id, provider, distance_meters, duration_seconds, calculated_at)
-                         VALUES (?, ?, 'Geoapify', ?, ?, UTC_TIMESTAMP())
-                         ON DUPLICATE KEY UPDATE distance_meters = VALUES(distance_meters), duration_seconds = VALUES(duration_seconds), calculated_at = UTC_TIMESTAMP()`,
-                        [event.centre_id, centre.id, matrixRoute.distance_meters, matrixRoute.duration_seconds]
-                    );
+                    await saveCachedOrganRoute(query, event.centre_id, centre.id, matrixRoute);
                 } else {
                     routes.set(centre.id, await routeFor({ ...origin, id: event.centre_id }, { ...centre.destination, id: centre.id }));
                 }
@@ -258,10 +255,15 @@ router.post('/matching/requests/:id/evaluate', requireRole(...STAFF_ROLES), matc
         }
     }
 
+    const createdAt = new Date().toISOString();
+    const correlationId = randomUUID();
     const result = {
-        request_id: requestId, event_id: eventId, organ_type: request.organ_type, evaluated_at: new Date().toISOString(),
+        request_id: requestId, event_id: eventId, organ_type: request.organ_type, evaluated_at: createdAt,
+        correlation_id: correlationId,
         rule_set: ruleSet, notice: 'Decision support only. Clinical eligibility and allocation remain unverified and require authorized clinical review.',
-        ...evaluateCentres({ organType: request.organ_type, centres: activeCentres, routes, ruleVersion: RULE_VERSION, originCoordinates: origin }),
+        ranking_explanation: 'Only verified centre and service checks are used to identify logistics candidates. Successful road routes are ordered by ETA, then road distance, then stable centre ID. This order is logistical only and does not rank clinical priority or allocation eligibility.',
+        ...evaluateCentres({ organType: request.organ_type, centres: activeCentres, routes, ruleVersion: RULE_VERSION,
+            originCoordinates: origin, requestId, eventId, correlationId, createdAt }),
     };
     const evaluation = await withTransaction(async (q) => {
         const inserted = await q(
@@ -276,15 +278,26 @@ router.post('/matching/requests/:id/evaluate', requireRole(...STAFF_ROLES), matc
 
 router.get('/matching/evaluations', requireRole(...STAFF_ROLES), ah(async (req, res) => {
     const requestId = req.query.requestId ? parseId(req.query.requestId) : null;
+    const ownOnly = req.user.role === 'bloodbank';
+    const legacyRequestFilter = await legacyRequestPredicate('r');
     const evaluations = await query(
-        `SELECT id, request_id, event_id, evaluator_id, rule_version, created_at FROM organ_matching_evaluations
-         ${requestId ? 'WHERE request_id = ?' : ''} ORDER BY id DESC LIMIT 100`, requestId ? [requestId] : []);
+        `SELECT e.id, e.request_id, e.event_id, e.evaluator_id, e.rule_version, e.created_at
+         FROM organ_matching_evaluations e JOIN organ_requests r ON r.id = e.request_id
+         JOIN organ_retrieval_events ev ON ev.id = e.event_id JOIN organ_transplant_centres c ON c.id = ev.centre_id
+         WHERE (? = 0 OR (${legacyRequestFilter} AND c.user_id = ?))
+           ${requestId ? 'AND e.request_id = ?' : ''} ORDER BY e.id DESC LIMIT 100`,
+        [ownOnly ? 1 : 0, req.user.id, ...(requestId ? [requestId] : [])]);
     res.json({ evaluations });
 }));
 
 router.get('/matching/evaluations/:id', requireRole(...STAFF_ROLES), ah(async (req, res) => {
     const id = parseId(req.params.id);
-    const [evaluation] = await query('SELECT id, request_id, event_id, rule_version, result, created_at FROM organ_matching_evaluations WHERE id = ?', [id]);
+    const ownOnly = req.user.role === 'bloodbank';
+    const legacyRequestFilter = await legacyRequestPredicate('r');
+    const [evaluation] = await query(`SELECT e.id, e.request_id, e.event_id, e.rule_version, e.result, e.created_at
+        FROM organ_matching_evaluations e JOIN organ_requests r ON r.id = e.request_id
+        JOIN organ_retrieval_events ev ON ev.id = e.event_id JOIN organ_transplant_centres c ON c.id = ev.centre_id
+        WHERE e.id = ? AND (? = 0 OR (${legacyRequestFilter} AND c.user_id = ?))`, [id, ownOnly ? 1 : 0, req.user.id]);
     if (!evaluation) throw new HttpError(404, 'Matching evaluation not found');
     res.json({ ...evaluation, result: typeof evaluation.result === 'string' ? JSON.parse(evaluation.result) : evaluation.result });
 }));
@@ -301,7 +314,12 @@ router.post('/matching/evaluations/:id/decisions', requireRole(...STAFF_ROLES), 
     const reason = cleanText(req.body?.reason, 500);
     if (!['accept_for_review', 'reject_for_review', 'request_information'].includes(decision) || !reason)
         throw new HttpError(400, 'A valid review decision and reason are required');
-    const [evaluation] = await query('SELECT result FROM organ_matching_evaluations WHERE id = ?', [evaluationId]);
+    const ownOnly = req.user.role === 'bloodbank';
+    const legacyRequestFilter = await legacyRequestPredicate('r');
+    const [evaluation] = await query(`SELECT e.result FROM organ_matching_evaluations e
+        JOIN organ_requests r ON r.id = e.request_id JOIN organ_retrieval_events ev ON ev.id = e.event_id
+        JOIN organ_transplant_centres c ON c.id = ev.centre_id
+        WHERE e.id = ? AND (? = 0 OR (${legacyRequestFilter} AND c.user_id = ?))`, [evaluationId, ownOnly ? 1 : 0, req.user.id]);
     if (!evaluation) throw new HttpError(404, 'Matching evaluation not found');
     const result = typeof evaluation.result === 'string' ? JSON.parse(evaluation.result) : evaluation.result;
     const candidates = [...(result.logistics_candidates || []), ...(result.routing_pending || [])];
@@ -316,15 +334,6 @@ router.post('/matching/evaluations/:id/decisions', requireRole(...STAFF_ROLES), 
     });
     res.status(201).json({ message: req.t('Review decision recorded; organ request status was not changed') });
 }));
-
-// Allowed forward status transitions for organ requests
-const ALLOWED_STATUS_TRANSITIONS = {
-    pending: ['approved', 'rejected'],
-    approved: ['matched', 'rejected'],
-    matched: ['transplanted', 'rejected'],
-    transplanted: [],
-    rejected: [],
-};
 
 // Get the current user's active organ pledge
 router.get('/my-pledge', ah(async (req, res) => {
@@ -407,16 +416,19 @@ router.get('/pledges', requireRole('admin'), ah(async (_req, res) => {
     res.json({ pledges });
 }));
 
-// List organ match requests (recipient view or admin/bloodbank view)
+// Legacy bank staff can review unscoped recipient submissions; hospital-owned
+// requests are available only through the organization-scoped transplant routes.
 router.get('/requests', ah(async (req, res) => {
     let requests;
-    if (['admin', 'bloodbank'].includes(req.user.role)) {
+    if (req.user.role === 'admin') {
         requests = await query(
             `SELECT r.*, u.name AS recipient_name, u.email AS recipient_email, u.phone AS recipient_phone
              FROM organ_requests r
              JOIN users u ON u.id = r.recipient_id
              ORDER BY r.created_at DESC`
         );
+    } else if (req.user.role === 'bloodbank') {
+        requests = await listLegacyBankRequests(query);
     } else if (req.user.role === 'recipient' || req.user.role === 'donor') {
         requests = await query(
             'SELECT * FROM organ_requests WHERE recipient_id = ? ORDER BY created_at DESC',
@@ -487,58 +499,29 @@ router.post('/requests', requireRole('recipient', 'admin'), ah(async (req, res) 
     });
 }));
 
-// Update organ request status (manager or blood bank)
-router.put('/requests/:id/status', requireRole('admin', 'bloodbank'), ah(async (req, res) => {
-    const id = parseId(req.params.id);
-    const { status, rejection_reason: rejectionReason } = req.body || {};
-    const validStatuses = ['pending', 'approved', 'matched', 'transplanted', 'rejected'];
-    if (!validStatuses.includes(status)) {
-        throw new HttpError(400, 'Invalid status');
-    }
-
-    const [request] = await query('SELECT * FROM organ_requests WHERE id = ?', [id]);
-    if (!request) throw new HttpError(404, 'Organ request not found');
-
-    // Enforce allowed status transitions
-    const allowedNext = ALLOWED_STATUS_TRANSITIONS[request.status] || [];
-    if (!allowedNext.includes(status)) {
-        throw new HttpError(409, `Cannot transition organ request from ${request.status} to ${status}`);
-    }
-
-    const reason = cleanText(rejectionReason, 255);
-    if (status === 'rejected' && !reason) {
-        throw new HttpError(400, 'Rejection reason is required when rejecting an organ request');
-    }
-
-    await query(
-        'UPDATE organ_requests SET status = ?, rejection_reason = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
-        [status, status === 'rejected' ? reason : null, id]
-    );
-
-    await audit(req, 'organ.status_changed', {
-        entityType: 'organ_request',
-        entityId: id,
-        details: { oldStatus: request.status, newStatus: status, reason },
-    });
-
-    await notify(request.recipient_id, {
-        category: 'general',
-        title: 'Organ request status updated',
-        message: 'Your request for {organ} is now {status}.',
-        vars: { organ: request.organ_type, status },
-    });
-
-    res.json({ message: req.t('Organ request status updated') });
-}));
+// Temporary read-only policy: authenticated callers cannot mutate legacy statuses.
+router.put('/requests/:id/status', rejectLegacyOrganStatusMutation);
 
 // Route calculation endpoint between two verified centres (decision-support only, never changes statuses)
 router.post('/matching/route', requireRole(...STAFF_ROLES), ah(async (req, res) => {
     const originId = parseInputId(req.body?.origin_centre_id);
     const destinationId = parseInputId(req.body?.destination_centre_id);
 
-    const [origin] = await query('SELECT id, latitude, longitude FROM organ_transplant_centres WHERE id = ? AND is_verified = 1', [originId]);
-    const [destination] = await query('SELECT id, latitude, longitude FROM organ_transplant_centres WHERE id = ? AND is_verified = 1', [destinationId]);
-    if (!origin || !destination) throw new HttpError(404, 'Verified transplant centre not found');
+    const [origin] = await query(`SELECT c.id, c.user_id, u.name, c.latitude, c.longitude, c.is_verified, c.retrieval_authorized,
+        (c.authorization_expires_on IS NOT NULL AND c.authorization_expires_on >= CURRENT_DATE()) AS authorization_current,
+        u.status AS account_status
+        FROM organ_transplant_centres c JOIN users u ON u.id = c.user_id WHERE c.id = ?`, [originId]);
+    const [destination] = await query(`SELECT c.id, c.user_id, u.name, c.latitude, c.longitude, c.is_verified, c.transplant_authorized,
+        (c.authorization_expires_on IS NOT NULL AND c.authorization_expires_on >= CURRENT_DATE()) AS authorization_current,
+        u.status AS account_status
+        FROM organ_transplant_centres c JOIN users u ON u.id = c.user_id WHERE c.id = ?`, [destinationId]);
+    if (!origin || !origin.is_verified || !origin.retrieval_authorized || !origin.authorization_current || origin.account_status !== 'approved' ||
+        !destination || !destination.is_verified || !destination.transplant_authorized || !destination.authorization_current || destination.account_status !== 'approved') {
+        throw new HttpError(404, 'Currently authorized route centres not found');
+    }
+    if (!isTransportParticipant(req.user.role, req.user.id, origin.user_id, destination.user_id)) {
+        throw new HttpError(403, 'You must be a participant hospital for this demo route');
+    }
 
     const originCoords = normalizeCoordinates(origin.latitude, origin.longitude);
     const destCoords = normalizeCoordinates(destination.latitude, destination.longitude);
@@ -553,6 +536,8 @@ router.post('/matching/route', requireRole(...STAFF_ROLES), ah(async (req, res) 
     res.json({
         origin_id: origin.id,
         destination_id: destination.id,
+        origin: { id: origin.id, name: origin.name, ...originCoords },
+        destination: { id: destination.id, name: destination.name, ...destCoords },
         route,
         straight_line_meters: straightLine,
         external_map_url: externalMapUrl,
@@ -596,48 +581,49 @@ router.post('/transports', requireRole(...STAFF_ROLES), ah(async (req, res) => {
     const destinationCentreId = parseInputId(body.destination_centre_id);
     const notes = cleanText(body.notes, 500);
 
-    const [request] = await query('SELECT id, organ_type, status FROM organ_requests WHERE id = ?', [requestId]);
-    if (!request) throw new HttpError(404, 'Organ request not found');
-
-    if (!['approved', 'matched'].includes(request.status)) {
-        throw new HttpError(400, 'Organ transport can only be authorized for an approved or matched organ request');
-    }
-
-    const [origin] = await query(
-        `SELECT c.id, c.user_id, c.latitude, c.longitude, c.is_verified, c.retrieval_authorized, u.name,
-                (c.authorization_expires_on IS NOT NULL AND c.authorization_expires_on >= CURRENT_DATE()) AS auth_current
-         FROM organ_transplant_centres c JOIN users u ON u.id = c.user_id WHERE c.id = ?`, [originCentreId]);
-    if (!origin || !origin.is_verified || !origin.retrieval_authorized || !origin.auth_current) {
-        throw new HttpError(400, 'Origin hospital must be a verified and authorized retrieval centre');
-    }
-
-    const [destination] = await query(
-        `SELECT c.id, c.user_id, c.latitude, c.longitude, c.is_verified, c.transplant_authorized, u.name,
-                (c.authorization_expires_on IS NOT NULL AND c.authorization_expires_on >= CURRENT_DATE()) AS auth_current
-         FROM organ_transplant_centres c JOIN users u ON u.id = c.user_id WHERE c.id = ?`, [destinationCentreId]);
-    if (!destination || !destination.is_verified || !destination.transplant_authorized || !destination.auth_current) {
-        throw new HttpError(400, 'Destination hospital must be a verified and authorized transplant centre');
-    }
-
-    const originCoords = normalizeCoordinates(origin.latitude, origin.longitude);
-    const destCoords = normalizeCoordinates(destination.latitude, destination.longitude);
-    if (!originCoords || !destCoords) {
-        throw new HttpError(400, 'Verified origin and destination hospital coordinates are required for transport routing');
-    }
-
-    if (req.user.role === 'bloodbank' && origin.user_id !== req.user.id && destination.user_id !== req.user.id) {
-        throw new HttpError(403, 'You can only authorize transports involving your own registered hospital');
-    }
-
-    const statusHistory = [{
-        status: 'authorized',
-        changed_by: req.user.id,
-        changed_by_name: req.user.name,
-        changed_at: new Date().toISOString(),
-        notes: notes || 'Organ transport authorized',
-    }];
-
     const transportId = await withTransaction(async (q) => {
+        const [request] = await q('SELECT id, organ_type, status, organization_id FROM organ_requests WHERE id = ? FOR UPDATE', [requestId]);
+        if (!request || (req.user.role === 'bloodbank' && request.organization_id != null)) throw new HttpError(404, 'Organ request not found');
+        if (!['approved', 'matched'].includes(request.status)) {
+            throw new HttpError(400, 'A simulated transport record requires an existing approved or matched legacy status');
+        }
+        const [activeTransport] = await q(`SELECT id FROM organ_transports
+            WHERE request_id = ? AND status IN ('authorized', 'in_transit') LIMIT 1`, [requestId]);
+        if (activeTransport) throw new HttpError(409, 'An active simulated transport record already exists for this request');
+
+        const centres = await q(
+            `SELECT c.id, c.user_id, c.latitude, c.longitude, c.is_verified, c.retrieval_authorized, c.transplant_authorized,
+                    u.name, u.status AS account_status,
+                    (c.authorization_expires_on IS NOT NULL AND c.authorization_expires_on >= CURRENT_DATE()) AS auth_current
+             FROM organ_transplant_centres c JOIN users u ON u.id = c.user_id
+             WHERE c.id IN (?, ?) ORDER BY c.id FOR UPDATE`, [originCentreId, destinationCentreId]);
+        const origin = centres.find((centre) => centre.id === originCentreId);
+        if (!origin || !origin.is_verified || !origin.retrieval_authorized || !origin.auth_current || origin.account_status !== 'approved') {
+            throw new HttpError(400, 'Origin hospital must be a currently verified and authorized retrieval centre');
+        }
+
+        const destination = centres.find((centre) => centre.id === destinationCentreId);
+        if (!destination || !destination.is_verified || !destination.transplant_authorized || !destination.auth_current || destination.account_status !== 'approved') {
+            throw new HttpError(400, 'Destination hospital must be a currently verified and authorized transplant centre');
+        }
+
+        const originCoords = normalizeCoordinates(origin.latitude, origin.longitude);
+        const destCoords = normalizeCoordinates(destination.latitude, destination.longitude);
+        if (!originCoords || !destCoords) {
+            throw new HttpError(400, 'Verified origin and destination hospital coordinates are required for demo routing');
+        }
+
+        if (!isTransportParticipant(req.user.role, req.user.id, origin.user_id, destination.user_id)) {
+            throw new HttpError(403, 'You must be a participant hospital for this simulated transport record');
+        }
+
+        const statusHistory = [{
+            status: 'authorized',
+            changed_by: req.user.id,
+            changed_by_name: req.user.name,
+            changed_at: new Date().toISOString(),
+            notes: notes || 'Simulated demo transport record created',
+        }];
         const result = await q(
             `INSERT INTO organ_transports (request_id, origin_centre_id, destination_centre_id, authorized_by, authorized_at, status, status_history, notes)
              VALUES (?, ?, ?, ?, UTC_TIMESTAMP(), 'authorized', ?, ?)`,
@@ -646,13 +632,13 @@ router.post('/transports', requireRole(...STAFF_ROLES), ah(async (req, res) => {
         await audit(req, 'organ.transport_authorized', {
             entityType: 'organ_transport',
             entityId: result.insertId,
-            details: { requestId, originName: origin.name, destinationName: destination.name, originId: originCentreId, destinationId: destinationCentreId },
+            details: { requestId, originName: origin.name, destinationName: destination.name, originId: originCentreId, destinationId: destinationCentreId, simulated: true },
         }, q);
         return result.insertId;
     });
 
     res.status(201).json({
-        message: req.t('Organ transport authorized'),
+        message: req.t('Simulated transport record created; no real transport was authorized'),
         transport_id: transportId,
     });
 }));
@@ -660,57 +646,47 @@ router.post('/transports', requireRole(...STAFF_ROLES), ah(async (req, res) => {
 // Update transport transit status
 router.patch('/transports/:id/status', requireRole(...STAFF_ROLES), ah(async (req, res) => {
     const id = parseId(req.params.id);
-    const { status, notes: rawNotes } = req.body || {};
+    const { status, expected_status: expectedStatus, notes: rawNotes } = req.body || {};
     const notes = cleanText(rawNotes, 500);
 
-    const [transport] = await query(
-        `SELECT t.*, co.user_id AS origin_user_id, cd.user_id AS dest_user_id
-         FROM organ_transports t
-         JOIN organ_transplant_centres co ON co.id = t.origin_centre_id
-         JOIN organ_transplant_centres cd ON cd.id = t.destination_centre_id
-         WHERE t.id = ?`, [id]);
-    if (!transport) throw new HttpError(404, 'Organ transport record not found');
-
-    if (req.user.role === 'bloodbank' && transport.origin_user_id !== req.user.id && transport.dest_user_id !== req.user.id) {
-        throw new HttpError(403, 'You can only update transport status for your own hospital');
-    }
-
-    const ALLOWED_TRANSPORT_TRANSITIONS = {
-        authorized: ['in_transit', 'cancelled'],
-        in_transit: ['delivered', 'cancelled'],
-        delivered: [],
-        cancelled: [],
-    };
-
-    const allowed = ALLOWED_TRANSPORT_TRANSITIONS[transport.status] || [];
-    if (!allowed.includes(status)) {
-        throw new HttpError(409, `Cannot transition transport from ${transport.status} to ${status}`);
-    }
-
-    const history = typeof transport.status_history === 'string'
-        ? JSON.parse(transport.status_history || '[]')
-        : (transport.status_history || []);
-    history.push({
-        status,
-        changed_by: req.user.id,
-        changed_by_name: req.user.name,
-        changed_at: new Date().toISOString(),
-        notes: notes || null,
-    });
-
     await withTransaction(async (q) => {
-        await q(
-            'UPDATE organ_transports SET status = ?, status_history = ?, notes = IFNULL(?, notes) WHERE id = ?',
-            [status, JSON.stringify(history), notes || null, id]
+        const [transport] = await q(
+            `SELECT t.*, co.user_id AS origin_user_id, cd.user_id AS dest_user_id
+             FROM organ_transports t
+             JOIN organ_transplant_centres co ON co.id = t.origin_centre_id
+             JOIN organ_transplant_centres cd ON cd.id = t.destination_centre_id
+             WHERE t.id = ? FOR UPDATE`, [id]);
+        if (!transport) throw new HttpError(404, 'Organ transport record not found');
+        if (!isTransportParticipant(req.user.role, req.user.id, transport.origin_user_id, transport.dest_user_id)) {
+            throw new HttpError(403, 'You must be a participant hospital to update this simulated transport record');
+        }
+        if (!canTransitionTransport(transport.status, status, expectedStatus)) {
+            throw new HttpError(409, `Cannot transition simulated transport record from ${transport.status} to ${status}`);
+        }
+
+        const history = typeof transport.status_history === 'string'
+            ? JSON.parse(transport.status_history || '[]')
+            : (transport.status_history || []);
+        history.push({
+            status,
+            changed_by: req.user.id,
+            changed_by_name: req.user.name,
+            changed_at: new Date().toISOString(),
+            notes: notes || null,
+        });
+        const updated = await q(
+            'UPDATE organ_transports SET status = ?, status_history = ?, notes = IFNULL(?, notes) WHERE id = ? AND status = ?',
+            [status, JSON.stringify(history), notes || null, id, expectedStatus]
         );
+        if (!updated.affectedRows) throw new HttpError(409, 'The simulated transport record changed; refresh and retry');
         await audit(req, 'organ.transport_status_changed', {
             entityType: 'organ_transport',
             entityId: id,
-            details: { transportId: id, requestId: transport.request_id, status, oldStatus: transport.status },
+            details: { transportId: id, requestId: transport.request_id, status, oldStatus: transport.status, simulated: true },
         }, q);
     });
 
-    res.json({ message: req.t('Transport status updated'), status });
+    res.json({ message: req.t('Simulated transport milestone recorded'), status });
 }));
 
 // Retrieve road route and status for an authorized transport without altering workflow status

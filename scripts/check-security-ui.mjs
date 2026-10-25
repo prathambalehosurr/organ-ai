@@ -50,7 +50,7 @@ try {
     assert.equal(bank.status, 201);
     const manager = await api('POST', '/auth/login', { body: { email: environment.adminEmail, password: environment.adminCredential } });
     assert.equal(manager.status, 200);
-    assert.equal((await api('PATCH', `/users/${bank.data.user.id}/status`, { token: manager.data.token, body: { status: 'approved' } })).status, 200);
+    assert.equal((await api('PATCH', `/users/${bank.data.user.id}/registration-review`, { token: manager.data.token, body: { decision: 'approved' } })).status, 200);
 
     const destinationEmail = `ui-route-${randomBytes(6).toString('hex')}@test.local`;
     const destination = await api('POST', '/auth/register', { body: {
@@ -58,7 +58,7 @@ try {
         password: `Aa1-${randomBytes(24).toString('hex')}`, region: 'Bengaluru Urban', phone: '9876543210',
     } });
     assert.equal(destination.status, 201);
-    assert.equal((await api('PATCH', `/users/${destination.data.user.id}/status`, { token: manager.data.token, body: { status: 'approved' } })).status, 200);
+    assert.equal((await api('PATCH', `/users/${destination.data.user.id}/registration-review`, { token: manager.data.token, body: { decision: 'approved' } })).status, 200);
     const [originCentre] = await environment.db.query(
         `INSERT INTO organ_transplant_centres (user_id, latitude, longitude, requested_services, organ_services, is_verified,
          retrieval_authorized, verification_reference, authorization_reference, authorization_expires_on, verified_by, verified_at)
@@ -106,7 +106,7 @@ try {
 
     browser = await chromium.launch({ headless: true, ...(process.platform === 'win32' ? { channel: 'chrome' } : {}) });
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-    const page = await context.newPage();
+    let page = await context.newPage();
     page.on('pageerror', (error) => errors.push(error.message));
     await page.goto(origin + '/login');
     await page.getByLabel('Email', { exact: true }).fill(email);
@@ -203,6 +203,11 @@ try {
     await page.waitForURL('**/dashboard/stock');
     await page.getByRole('heading', { name: 'Receive blood bags', exact: true }).waitFor();
     check('Hospital Stock navigation opens the stock form');
+    await page.getByRole('link', { name: 'Organ Requests', exact: true }).click();
+    await page.waitForURL('**/dashboard/organ-requests');
+    await page.getByRole('heading', { name: 'Organ Requests', exact: true }).first().waitFor();
+    await page.getByRole('row').filter({ hasText: 'Fictional UI Test Hospital' }).waitFor();
+    check('Blood bank staff can view the read-only organ request queue');
     await page.getByRole('button', { name: 'Log out', exact: true }).click();
     await page.waitForURL('**/login');
 
@@ -230,13 +235,20 @@ try {
     await page.getByRole('button', { name: 'Organ Transports & Routing', exact: true }).click();
     await page.getByText('Loading…', { exact: true }).last().waitFor({ state: 'visible' });
     await page.getByRole('heading', { name: /Road Route & Transit Details/ }).waitFor();
-    await page.getByText('18.1 km road', { exact: true }).waitFor();
-    await page.getByText('20 min estimated', { exact: true }).waitFor();
+    await page.getByText('18.136 km road', { exact: true }).waitFor();
+    await page.getByText('19 min 1 sec estimated', { exact: true }).waitFor();
     await page.getByText('Geoapify', { exact: true }).last().waitFor();
     await page.locator('.leaflet-overlay-pane path').first().waitFor({ state: 'visible' });
     assert.equal(routeStatuses.at(-1), 200);
     await page.unroute(routeUrl);
     check('Hospital transport UI loads cached road metrics, provider, timestamp and route geometry');
+
+    await page.goto(origin + '/dashboard/organ-requests');
+    await page.getByRole('heading', { name: 'Organ Requests', exact: true }).first().waitFor();
+    await page.getByRole('row').filter({ hasText: 'Fictional UI Test Hospital' }).waitFor();
+    await page.getByLabel('Filter by status').selectOption('rejected');
+    await page.getByText('No organ requests match this status.', { exact: true }).waitFor();
+    check('Manager organ request panel loads persisted records and filters by status');
 
     await environment.db.query('DELETE FROM organ_route_cache WHERE origin_centre_id = ? AND destination_centre_id = ?',
         [originCentre.insertId, destinationCentre.insertId]);
@@ -257,8 +269,148 @@ try {
     const [[stillApproved]] = await environment.db.query('SELECT status FROM organ_requests WHERE id = ?', [organRequest.data.request.id]);
     assert.deepEqual([unchangedTransport.status, stillApproved.status], ['authorized', 'approved']);
     check('Unavailable routing shows straight-line-only fallback, no road ETA/distance, and no workflow transition');
+
+    await page.close();
+    errors.length = 0;
+    page = await context.newPage();
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.goto(origin + '/dashboard');
+    const hospitalName = `Synthetic UI Hospital ${randomBytes(3).toString('hex')}`;
+    const hospitalEmail = `hospital-${randomBytes(6).toString('hex')}@test.local`;
+    const hospitalPassword = `Aa1-${randomBytes(24).toString('hex')}`;
+    const bankName = `Synthetic UI Organ Bank ${randomBytes(3).toString('hex')}`;
+    const organBankEmail = `organ-bank-${randomBytes(6).toString('hex')}@test.local`;
+    const organBankPassword = `Aa1-${randomBytes(24).toString('hex')}`;
+    await page.getByRole('button', { name: 'Log out', exact: true }).click();
+    await page.waitForURL('**/login');
+    await page.goto(origin + '/register');
+    await page.getByRole('radio', { name: /Hospital/ }).click();
+    await page.getByLabel('Hospital name', { exact: true }).fill(hospitalName);
+    await page.getByLabel('Email', { exact: true }).fill(hospitalEmail);
+    await page.getByLabel('Phone', { exact: true }).fill('+919876543210');
+    await page.locator('.auth-card select').first().selectOption({ label: 'Bengaluru Urban' });
+    await page.getByLabel('Address', { exact: true }).fill('Synthetic demo address');
+    await page.getByLabel('Registration identifier', { exact: true }).fill(`DEMO-H-${randomBytes(4).toString('hex')}`);
+    await page.getByLabel(/^Account password/).fill(hospitalPassword);
+    await page.getByLabel('Confirm password', { exact: true }).fill(hospitalPassword);
+    await page.getByRole('button', { name: 'Register', exact: true }).click();
+    await page.getByText(/Registration received/).waitFor();
+    await page.goto(origin + '/register');
+    await page.getByRole('radio', { name: /Organ bank/ }).click();
+    await page.getByLabel('Organ bank name', { exact: true }).fill(bankName);
+    await page.getByLabel('Email', { exact: true }).fill(organBankEmail);
+    await page.getByLabel('Phone', { exact: true }).fill('+919876543211');
+    await page.locator('.auth-card select').first().selectOption({ label: 'Bengaluru Urban' });
+    await page.getByLabel('Address', { exact: true }).fill('Synthetic demo address');
+    await page.getByLabel('Registration identifier', { exact: true }).fill(`DEMO-B-${randomBytes(4).toString('hex')}`);
+    await page.getByLabel(/^Account password/).fill(organBankPassword);
+    await page.getByLabel('Confirm password', { exact: true }).fill(organBankPassword);
+    await page.getByRole('button', { name: 'Register', exact: true }).click();
+    await page.getByText(/Registration received/).waitFor();
+    check('Hospital and organ bank register through the UI and receive pending-review confirmation');
+
+    await page.goto(origin + '/login');
+    await page.getByLabel('Email', { exact: true }).fill(environment.adminEmail);
+    await page.getByLabel('Account password', { exact: true }).fill(environment.adminCredential);
+    await page.getByRole('button', { name: 'Log in', exact: true }).click();
+    await page.waitForURL('**/dashboard');
+    await page.goto(origin + '/dashboard/approvals');
+    for (const name of [hospitalName, bankName]) {
+        await page.getByRole('button', { name, exact: true }).click();
+        await page.getByText('Not independently verified', { exact: true }).waitFor();
+        await page.getByRole('button', { name: 'Approve registration', exact: true }).click();
+        await page.getByText('Registration review recorded', { exact: true }).waitFor();
+    }
+    check('Administrator approves both organizations in the existing registration inbox');
+    await page.getByRole('button', { name: 'Log out', exact: true }).click();
+    await page.waitForURL('**/login');
+
+    const loginUi = async (userEmail, password) => {
+        await page.goto(origin + '/login');
+        await page.getByLabel('Email', { exact: true }).fill(userEmail);
+        await page.getByLabel('Account password', { exact: true }).fill(password);
+        await page.getByRole('button', { name: 'Log in', exact: true }).click();
+        await page.waitForURL('**/dashboard');
+    };
+    await loginUi(hospitalEmail, hospitalPassword);
+    await page.getByRole('heading', { name: 'Hospital transplant workspace', exact: true }).waitFor();
+    await page.getByLabel('Patient name', { exact: true }).fill('Synthetic UI patient');
+    await page.getByLabel('Doctor name', { exact: true }).fill('Synthetic UI clinician');
+    await page.getByLabel('Doctor phone', { exact: true }).fill('+919876543210');
+    let requestPosts = 0;
+    await page.route('**/api/transplant/requests', async (route) => {
+        if (route.request().method() === 'POST') {
+            requestPosts += 1;
+            await new Promise((resolve) => setTimeout(resolve, 300));
+        }
+        await route.continue();
+    });
+    const submitRequest = page.locator('form.form-grid button.btn-primary');
+    await submitRequest.click();
+    await page.waitForTimeout(50);
+    assert.equal(await submitRequest.isDisabled(), true);
+    await page.getByText('Synthetic UI patient', { exact: true }).waitFor();
+    await page.unroute('**/api/transplant/requests');
+    assert.equal(requestPosts, 1);
+    check('Approved hospital creates a persistent request and sees its request history');
+
+    await page.getByRole('button', { name: 'Log out', exact: true }).click();
+    await page.waitForURL('**/login');
+    await loginUi(organBankEmail, organBankPassword);
+    await page.getByRole('heading', { name: 'Organ bank inventory', exact: true }).waitFor();
+    const inventoryReference = `SYNTH-${randomBytes(4).toString('hex')}`;
+    await page.getByLabel('Inventory reference', { exact: true }).fill(inventoryReference);
+    await page.getByRole('button', { name: 'Record inventory', exact: true }).click();
+    await page.getByText(inventoryReference, { exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Organization activity', exact: true }).waitFor();
+    await page.getByText(/Recorded unverified kidneys inventory item/).waitFor();
+    await page.reload();
+    await page.getByText(inventoryReference, { exact: true }).waitFor();
+    await page.getByText('Unverified', { exact: true }).waitFor();
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.getByRole('button', { name: 'Withdraw availability', exact: true }).click();
+    await page.getByText('withdrawn', { exact: true }).waitFor();
+    await page.getByText(/Withdrew inventory item/).waitFor();
+    check('Approved organ bank records, persists and confirms withdrawal of unverified inventory');
+
+    await page.getByRole('button', { name: 'Log out', exact: true }).click();
+    await page.waitForURL('**/login');
+    await loginUi(hospitalEmail, hospitalPassword);
+    await page.getByText('Synthetic UI patient', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Request details', exact: true }).click();
+    await page.getByText('Synthetic UI clinician', { exact: true }).waitFor();
+    await page.getByText('+919876543210', { exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Organization activity', exact: true }).waitFor();
+    await page.getByText(/Requested organ match for kidneys/).waitFor();
+    await page.getByRole('button', { name: 'Explain candidates', exact: true }).click();
+    await page.getByText('unverified', { exact: true }).waitFor();
+    await page.getByText(/Verified recipient compatibility data is unavailable\./).waitFor();
+    await page.getByText(/Confirm clinical eligibility and allocation priority/).waitFor();
+    let cancelMessage = '';
+    page.once('dialog', async (dialog) => { cancelMessage = dialog.message(); await dialog.dismiss(); });
+    await page.getByRole('button', { name: 'Cancel request', exact: true }).click();
+    assert.match(cancelMessage, /Cancel this transplant request/);
+    await page.getByText('pending', { exact: true }).waitFor();
+    await page.reload();
+    await page.getByText('Synthetic UI patient', { exact: true }).waitFor();
+    check('Hospital reload restores the request and displays unverified evaluation, missing information and human checks');
+
+    await page.getByRole('button', { name: 'Log out', exact: true }).click();
+    await page.waitForURL('**/login');
+    await page.goto(origin + '/login');
+    await page.getByLabel('Email', { exact: true }).fill(environment.adminEmail);
+    await page.getByLabel('Account password', { exact: true }).fill(environment.adminCredential);
+    await page.getByRole('button', { name: 'Log in', exact: true }).click();
+    await page.waitForURL('**/dashboard');
+    await page.goto(origin + '/dashboard/activity');
+    await page.getByText(new RegExp(`Reviewed registration for ${hospitalName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`)).waitFor();
+    await page.getByRole('row').filter({ hasText: hospitalName }).getByText(/Requested organ match for kidneys/).waitFor();
+    await page.getByText(/Recorded unverified kidneys inventory item/).waitFor();
+    await page.getByText(/Withdrew inventory item/).waitFor();
+    check('Administrator audit log displays synthetic registration, request and inventory events');
+
     assert.deepEqual(errors, []);
-    console.log(`${checks} browser security checks passed in a disposable database.`);
+    console.log(`${checks} browser checks passed in a disposable database.`);
 } finally {
     await browser?.close();
     if (web && web.exitCode == null) {

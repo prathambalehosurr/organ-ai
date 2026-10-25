@@ -68,7 +68,7 @@ export default function AuthLayout({ children }) {
                 <Cells />
                 <Logo light tagline />
                 <Messages />
-                <p className="auth-visual-foot">Organ AI · 2026</p>
+                <p className="auth-visual-foot">Organ AI - 2026</p>
             </aside>
             <main className="auth-main">
                 {/* Always visible, because after logging out the browser's Back button leads to pages that need a login. */}

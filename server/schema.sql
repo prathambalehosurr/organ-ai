@@ -6,7 +6,7 @@ SET FOREIGN_KEY_CHECKS = 0;
 
 CREATE TABLE IF NOT EXISTS users (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    role            ENUM('donor', 'recipient', 'bloodbank', 'admin') NOT NULL,
+    role            ENUM('donor', 'recipient', 'bloodbank', 'hospital', 'organ_bank', 'admin') NOT NULL,
     status          ENUM('pending', 'approved', 'rejected', 'suspended') NOT NULL DEFAULT 'approved',
     name            VARCHAR(120) NOT NULL,
     email           VARCHAR(160) NOT NULL,
@@ -303,10 +303,45 @@ CREATE TABLE IF NOT EXISTS organ_pledges (
     KEY idx_organ_pledges_status (status)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
 
+-- Verified organization identity and staff membership for dedicated transplant workflows.
+CREATE TABLE IF NOT EXISTS organizations (
+    id                    INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    organization_type     ENUM('hospital', 'organ_bank') NOT NULL,
+    name                  VARCHAR(150) NOT NULL,
+    registration_identifier VARCHAR(80) NOT NULL,
+    region                VARCHAR(80) NOT NULL,
+    address               VARCHAR(200) NULL,
+    status                ENUM('pending', 'needs_information', 'approved', 'rejected', 'suspended') NOT NULL DEFAULT 'pending',
+    created_by            INT UNSIGNED NOT NULL,
+    approved_by           INT UNSIGNED NULL,
+    approved_at           DATETIME NULL,
+    created_at            TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at            TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_organizations_type_registration (organization_type, registration_identifier),
+    UNIQUE KEY uq_organizations_creator (created_by),
+    CONSTRAINT fk_organizations_creator FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_organizations_approver FOREIGN KEY (approved_by) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS organization_memberships (
+    id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    organization_id INT UNSIGNED NOT NULL,
+    user_id         INT UNSIGNED NOT NULL,
+    staff_role      ENUM('administrator', 'coordinator', 'clinical') NOT NULL DEFAULT 'administrator',
+    status          ENUM('pending', 'active', 'revoked') NOT NULL DEFAULT 'pending',
+    created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_organization_membership_user (user_id),
+    KEY idx_organization_membership_org (organization_id, status),
+    CONSTRAINT fk_organization_membership_org FOREIGN KEY (organization_id) REFERENCES organizations (id) ON DELETE CASCADE,
+    CONSTRAINT fk_organization_membership_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
 -- Hospital Organ & Tissue Match Requests
 CREATE TABLE IF NOT EXISTS organ_requests (
     id                INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     recipient_id      INT UNSIGNED NOT NULL,
+    organization_id   INT UNSIGNED NULL,
+    submission_key    VARCHAR(80) NULL,
     hospital          VARCHAR(150) NOT NULL,
     district          VARCHAR(80) NOT NULL,
     organ_type        ENUM('corneas', 'kidneys', 'liver', 'heart', 'lungs', 'pancreas', 'tissues') NOT NULL,
@@ -316,14 +351,35 @@ CREATE TABLE IF NOT EXISTS organ_requests (
     doctor_name       VARCHAR(120) NOT NULL,
     doctor_phone      VARCHAR(30) NOT NULL,
     doctor_reg_no     VARCHAR(40) NULL,    -- Karnataka Medical Council (KMC) / NMC registration
-    status            ENUM('pending', 'approved', 'matched', 'transplanted', 'rejected') NOT NULL DEFAULT 'pending',
+    status            ENUM('pending', 'approved', 'matched', 'transplanted', 'rejected', 'cancelled') NOT NULL DEFAULT 'pending',
     rejection_reason  VARCHAR(255) NULL,
     notes             VARCHAR(255) NULL,
     created_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     CONSTRAINT fk_organ_requests_recipient FOREIGN KEY (recipient_id) REFERENCES users (id) ON DELETE CASCADE,
+    CONSTRAINT fk_organ_requests_org FOREIGN KEY (organization_id) REFERENCES organizations (id) ON DELETE RESTRICT,
+    UNIQUE KEY uq_organ_request_submission (organization_id, submission_key),
     KEY idx_organ_requests_status (status),
     KEY idx_organ_requests_organ (organ_type, blood_type)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+
+CREATE TABLE IF NOT EXISTS organ_inventory (
+    id                    INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    organization_id       INT UNSIGNED NOT NULL,
+    inventory_reference   VARCHAR(80) NOT NULL,
+    organ_type            ENUM('corneas', 'kidneys', 'liver', 'heart', 'lungs', 'pancreas', 'tissues') NOT NULL,
+    availability          ENUM('available', 'withdrawn') NOT NULL DEFAULT 'available',
+    verification_status   ENUM('unverified') NOT NULL DEFAULT 'unverified',
+    preserved_at          DATETIME NULL,
+    expires_at            DATETIME NULL,
+    clinical_info         JSON NULL,
+    created_by            INT UNSIGNED NOT NULL,
+    created_at            TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at            TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_organ_inventory_reference (organization_id, inventory_reference),
+    KEY idx_organ_inventory_available (organ_type, availability, organization_id),
+    CONSTRAINT fk_organ_inventory_org FOREIGN KEY (organization_id) REFERENCES organizations (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_organ_inventory_creator FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE RESTRICT
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
 
 -- Transplant centres are linked to existing blood-bank accounts; these records never come from pledges.

@@ -231,7 +231,7 @@ export default function Home() {
             <footer className="land-footer">
                 <div className="land-wrap land-footer-row">
                     <Logo tagline />
-                    <p className="muted small">Organ AI · 2026</p>
+                    <p className="muted small">Organ AI - 2026</p>
                 </div>
                 <p className="land-wrap land-photo-credits small muted">
                     {t('Photos from Wikimedia Commons:')}{' '}

@@ -11,7 +11,7 @@ const TARGET = 'obbs_demo';
 const DATASET_KEY = 'karnataka-platform-demo-v1';
 const MARKER_TABLE = 'demo_seed_metadata';
 const SUMMARY = {
-    users: 19, blood_stock_rows: 24, blood_units: 55, opening_bags: 51, donation_bags: 2, available_bags: 49,
+    users: 20, blood_stock_rows: 24, blood_units: 55, opening_bags: 51, donation_bags: 2, available_bags: 49,
     issued_bags: 4, transferred_bags: 2, expired_bags: 1, discarded_bags: 1,
     appointments: 7, donations: 2, deferrals: 1, blood_requests: 6, inter_bank_requests: 3,
     campaigns: 3, donor_appeals: 2, appeal_recipients: 2, notifications: 12, audit_log: 72, demo_seed_metadata: 1,
@@ -51,6 +51,7 @@ const plannedUsers = [
     ...banks.map((b) => ({ ...b, role: 'bloodbank', name: b.name, district: b.district })),
     ...donors.map((d, i) => ({ ...d, role: 'donor', status: 'approved', bloodType: d.type, name: `DEMO — Donor ${String(i + 1).padStart(2, '0')}`, email: `${d.key.replaceAll('_', '.')}@demo.local` })),
     ...recipients.map((r, i) => ({ ...r, role: 'recipient', status: 'approved', bloodType: r.type, name: `DEMO — Recipient ${String(i + 1).padStart(2, '0')}`, email: `${r.key.replaceAll('_', '.')}@demo.local` })),
+    { key: 'organ_recipient', role: 'recipient', status: 'approved', name: 'DEMO — Organ Recipient', email: 'organ-recipient@demo.local', bloodType: 'O+', district: 'Bengaluru Urban' },
 ];
 
 const plannedTables = ['users', 'appointments', 'donations', 'blood_stock', 'blood_units', 'blood_requests',

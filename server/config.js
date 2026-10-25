@@ -1,6 +1,19 @@
 import 'dotenv/config';
 import { randomBytes } from 'node:crypto';
 
+export function clientOrigins(value, production = false) {
+    const origins = (value || '').split(',').map((origin) => origin.trim()).filter(Boolean);
+    if (production) return [...new Set(origins)];
+    return [...new Set(origins.flatMap((origin) => {
+        try {
+            const url = new URL(origin);
+            if (url.hostname === 'localhost') { url.hostname = '127.0.0.1'; return [origin, url.origin]; }
+            if (url.hostname === '127.0.0.1') { url.hostname = 'localhost'; return [origin, url.origin]; }
+        } catch { /* Invalid configured origins remain subject to the existing exact-match policy. */ }
+        return [origin];
+    }))];
+}
+
 export function sessionSecret(value, production) {
     const placeholder = !value || value === 'dev-only-secret-change-me' || /^(?:change-|replace-)/i.test(value);
     if (production && (placeholder || Buffer.byteLength(value, 'utf8') < 32))
@@ -8,7 +21,14 @@ export function sessionSecret(value, production) {
     return placeholder ? randomBytes(32).toString('hex') : value;
 }
 
+export function resolveDatabaseDriver(value) {
+    const driver = value?.trim().toLowerCase() || 'mariadb';
+    if (!['mariadb', 'postgres'].includes(driver)) throw new Error('DB_DRIVER must be mariadb or postgres.');
+    return driver;
+}
+
 export const config = {
+    databaseDriver: resolveDatabaseDriver(process.env.DB_DRIVER),
     port: Number(process.env.PORT) || 5000,
     clientOrigin: process.env.CLIENT_ORIGIN || 'http://localhost:5173',
     production: process.env.NODE_ENV === 'production',

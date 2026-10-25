@@ -9,5 +9,6 @@ try {
         const child = spawn(process.execPath, args, { env: environment.env, cwd: new URL('../', import.meta.url), windowsHide: true, stdio: 'inherit' });
         child.once('error', reject); child.once('exit', (code) => resolve(code ?? 1));
     });
+    if (result) console.error(`Test API server output:\n${environment.logs()}`);
     process.exitCode = result || 0;
 } finally { await environment.cleanup(); }

@@ -1,5 +1,92 @@
 # Changelog
 
+## 2026-10-24 — Local Demo Login Origin
+
+- Allow the configured local development origin and its `localhost`/`127.0.0.1` loopback alias; production origin checks remain exact.
+
+Validation: origin and password-policy unit checks passed; frontend lint/build passed. The live API returned its CSRF rejection for both local origins, confirming both passed the origin guard. No credentials were submitted.
+
+## 2026-10-24 — Geoapify Route Preview Reliability
+
+- Preserve optional server-side Geoapify configuration in demo launchers, validate cached route geometry and metrics before reporting a route, and show a clear missing-key or provider-failure state without exposing credentials.
+- Keep demo transport records and route estimates explicitly simulated.
+
+Validation: focused Geoapify, matching, and transport-safety tests passed (31/31); frontend lint/build and `git diff --check` passed. The full backend unit suite reported 125 passed, 1 skipped, and 1 auth-limiter test failed because the environment denied its loopback connection. No database operations or live Geoapify request were performed.
+
+## 2026-10-23 — PostgreSQL Migration Foundation (Phase 1)
+
+- Add a fresh-install PostgreSQL schema and required-object manifest, including demo metadata and timestamp triggers; no legacy records are backfilled.
+- Add explicit-target, checksummed migration and catalog-verification tools. The existing Express runtime remains MariaDB-backed until all SQL callers are ported.
+- Add offline mocked migration/schema tests and fix the clean-demo setup test to inject its credential preflight dependency.
+
+Validation: final focused offline checks passed (7 PostgreSQL foundation tests and 8 clean-demo setup tests); frontend lint/build and `git diff --check` passed. The full backend unit run, before the final migration-ledger guard test was added, reported 115 passed, 1 skipped, and 1 failed because the auth-limiter test's local HTTP request received `EACCES` on loopback. No database, migration, seeder, or live API was run. The PostgreSQL schema and verifier have not been exercised against PostgreSQL.
+
+## 2026-10-23 — SQL Schema Diagnostics
+
+- Expose validated missing table/column identifiers and SQLSTATE in server diagnostics without logging the SQL statement or bound values.
+- Add mocked approval-handler coverage and source checks tying organization-scoped evaluation queries to the checked-in schema and migration definitions.
+
+Validation: 40 focused offline tests passed; lint and frontend build passed. No database or live API was accessed; the reported live schema mismatch was not verified against the running database.
+
+## 2026-10-23 — Approval and Logistics Error Diagnostics
+
+- Make the organization approvals handler injectable for isolated tests and keep its existing admin-only route guard.
+- Require the referenced matching rule-set row before evaluation work reaches the foreign-keyed insert; return HTTP 503 when that configuration is absent.
+- Add offline checks for the centre route/method contract and retain redacted server error diagnostics.
+
+Validation: 37 focused offline tests passed; lint and frontend build passed. The live evaluation failure and demo schema state remain unverified. No database or live service was accessed.
+
+## 2026-10-23 — Logistics Diagnostics and Table Markup
+
+- Return a clear unavailable-configuration response if the logistics evaluation rule row is missing instead of letting the foreign-keyed evaluation insert fail as a generic server error.
+- Log unexpected server errors with redacted message details and stack frames; remove nested tables from organ workspaces.
+
+Validation: 34 focused offline tests passed; lint and frontend build passed. The full unit suite had two localhost `EACCES` failures in tests that bind temporary ports; no database or live service was used. The running demo database state and browser runtime remain unverified.
+
+## 2026-10-23 — Organ Matching Routes and Simulated Transport Safeguards
+
+- Connect selected logistics candidates to the existing Geoapify route and map, with server-resolved centre coordinates, retry/error/loading states, and demo-only labels.
+- Scope bank-user retrieval events and saved evaluations to their own centre participation; require current authorized centres for route lookups.
+- Serialize simulated transport creation and status changes, reject duplicate active records and stale transitions, and retain transactional audit records.
+- Keep the legacy organ-request status endpoint read-only and label transport milestones as simulated; no inventory-to-centre relationship or schema change was added.
+
+Validation: frontend lint/build passed; 30 isolated matching, Geoapify, privacy, legacy-status, and transport-safety tests passed. No database, live server, or external routing service was accessed. API integration and browser end-to-end behavior remain unverified.
+
+## 2026-10-23 — Organization Audit and Request Detail
+
+- Add a hospital/organ-bank audit feed scoped through each active organization’s own request or inventory records; the existing platform audit remains manager-only.
+- Restrict hospital request-detail responses to fields needed by the workspace, and connect the detail view with loading, error, and empty states.
+- Extend API and Playwright regression checks for organization audit isolation, detail authorization, and sensitive-field omission. Point the documented demo launcher to the database-verified `start:demo` entrypoint.
+
+Validation: frontend lint/build passed and backend unit tests passed (74/74) with permitted loopback access. API integration tests stopped before schema creation with `ECONNREFUSED` on localhost:3306; browser tests likewise could not reach the disposable database setup. No demo seed was run.
+
+## 2026-10-23 — Organization-Scoped Transplant Foundations
+
+- Add hospital and organ-bank registrations to the existing administrator review inbox, with approved organization records and one administrator membership per registering account. Approval remains separate from credential/document verification.
+- Add hospital-owned transplant requests and bank-owned inventory records with server-side organization scoping, duplicate request/reference protection, and locked cancellation/withdrawal transitions.
+- Connect request recommendations to the existing matching explanation helper while keeping inventory unverified and clinical rules/allocation policy disabled; withhold candidate and inventory details from hospitals until policy is configured.
+- Connect the dedicated hospital and organ-bank workspaces to persistent APIs, display request history and evaluation explanations, add loading/success/error and empty states, and confirm cancellation/withdrawal actions. No clinical approval, offers, release, or transport actions are enabled.
+- Extend the Playwright disposable-database journey through organization registration/review, request and inventory creation, withdrawal, refresh persistence, candidate explanation, and manager audit events.
+
+Validation: frontend lint/build passed; backend unit tests passed (74/74); API integration tests passed (76/76); and 21 Playwright browser checks passed, including the complete synthetic hospital-to-organ-bank UI journey. Tests used a temporary isolated MariaDB instance and disposable `obbs_test_*` database. The instance was removed; neither `obbs` nor `obbs_demo` was accessed.
+
+## 2026-10-23 — Registration Review Inbox
+
+- Extend the existing administrator approval area with pending, needs-information, approved, and rejected views; organization/registration search; and a selected registration detail panel.
+- Add required rejection reasons, correction requests, applicant notifications, transaction-locked duplicate decision protection, and correlation IDs in audit details.
+- Keep account registration approval separate from document verification; approving a blood-bank account no longer sets its general `verified` flag.
+- Route bank account approvals through the review endpoint, including the user-management shortcut.
+
+Validation: lint and build passed; backend unit tests passed (73/73). API integration cases were added but could not be run because MySQL is unavailable on localhost:3306. The API harness failed before creating its disposable test database; `obbs` was not accessed.
+
+## 2026-10-23 — Structured Organ Matching Explanations
+
+- Add request/event identifiers, correlation ID, timestamp, evaluated checks, missing clinical inputs, human-review requirements, and route freshness to matching candidates.
+- Make clinical eligibility and allocation priority explicitly unverified/unconfigured; state that ETA sorting is logistics-only.
+- Document reviewed 2020–2026 research and why none authorizes clinical rules for this Indian prototype.
+
+Validation: lint and build passed; backend unit tests passed (73/73). The API integration suite could not start because MySQL was unavailable on localhost:3306; its harness failed before creating a test database. The protected `obbs` database was not accessed.
+
 ## 2026-10-21 — Organ AI Demo Launchers
 
 - Rebrand the visible app, login/sidebar logo, browser/PWA metadata, and generated certificates, donor cards and reports as Organ AI.

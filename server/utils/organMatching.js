@@ -1,8 +1,26 @@
+import { ORGAN_TYPES } from './validate.js';
+import { HttpError } from './http.js';
+
 const finiteCoordinate = (value, min, max) => {
     if (value == null || (typeof value !== 'number' && typeof value !== 'string') || (typeof value === 'string' && !value.trim())) return null;
     const number = Number(value);
     return Number.isFinite(number) && number >= min && number <= max ? number : null;
 };
+
+export const TRANSPORT_STATUS_TRANSITIONS = Object.freeze({
+    authorized: Object.freeze(['in_transit', 'cancelled']),
+    in_transit: Object.freeze(['delivered', 'cancelled']),
+    delivered: Object.freeze([]),
+    cancelled: Object.freeze([]),
+});
+
+export function canTransitionTransport(currentStatus, nextStatus, expectedStatus = currentStatus) {
+    return currentStatus === expectedStatus && (TRANSPORT_STATUS_TRANSITIONS[currentStatus]?.includes(nextStatus) || false);
+}
+
+export function isTransportParticipant(role, userId, originUserId, destinationUserId) {
+    return role === 'admin' || (role === 'bloodbank' && (originUserId === userId || destinationUserId === userId));
+}
 
 export function normalizeCoordinates(latitude, longitude) {
     const lat = finiteCoordinate(latitude, -90, 90);
@@ -26,7 +44,7 @@ export function haversineDistanceMeters(coord1, coord2) {
     return Math.round(R * c);
 }
 
-function validRouteGeometry(geometry) {
+export function validRouteGeometry(geometry) {
     const validPoint = (point) => Array.isArray(point) && point.length >= 2 &&
         Number.isFinite(point[0]) && point[0] >= -180 && point[0] <= 180 &&
         Number.isFinite(point[1]) && point[1] >= -90 && point[1] <= 90;
@@ -50,42 +68,69 @@ const organList = (value) => {
     try { return JSON.parse(value || '[]'); } catch { return []; }
 };
 
-export function evaluateCentres({ organType, centres, routes, ruleVersion, originCoordinates }) {
+export function requireMatchingRuleSet(ruleSets, ruleVersion) {
+    const ruleSet = Array.isArray(ruleSets) ? ruleSets.find((row) => row.rule_version === ruleVersion) : null;
+    if (!ruleSet) throw new HttpError(503, 'Logistics evaluation configuration is unavailable');
+    return ruleSet;
+}
+
+export function evaluateCentres({ organType, centres = [], routes = new Map(), ruleVersion, originCoordinates, requestId = null, eventId = null, correlationId = null, createdAt = null }) {
+    if (!ORGAN_TYPES.includes(organType)) {
+        return { logistics_candidates: [], routing_pending: [], excluded: [], clinical_rules_enabled: false, input_error: 'Invalid organ type' };
+    }
     const excluded = [];
     const pending = [];
     const routed = [];
+    const seenCentreIds = new Set();
 
-    for (const centre of centres) {
-        const base = { centre_id: centre.id, centre_name: centre.name, verification_state: 'unverified', organ_service: false,
-            clinical_status: 'UNVERIFIED', status: 'UNVERIFIED', reason: '', rule_version: ruleVersion };
+    for (const centre of Array.isArray(centres) ? centres : []) {
+        if (!centre || centre.id == null || seenCentreIds.has(centre.id)) continue;
+        seenCentreIds.add(centre.id);
+        const base = { centre_id: centre.id, inventory_id: centre.inventory_id ?? null, organization_id: centre.organization_id ?? null,
+            centre_name: centre.name, request_id: requestId, event_id: eventId,
+            organ_type: organType, correlation_id: correlationId, created_at: createdAt,
+            verification_state: 'unverified', organ_service: false,
+            clinical_status: 'UNVERIFIED', eligibility_state: 'unverified', status: 'UNVERIFIED', reason: '', rule_version: ruleVersion,
+            criteria_evaluated: [], missing_information: ['Approved organ-specific clinical eligibility rules are not configured.', 'Verified recipient compatibility data is unavailable.'],
+            required_human_checks: ['Confirm clinical eligibility and allocation priority with the authorized transplant authority.'],
+            priority: { state: 'unconfigured', category: null, explanation: 'No applicable allocation policy is enabled.' } };
         if (!centre.verified || !centre.transplant_authorized) {
-            excluded.push({ ...base, reason: 'Centre verification or transplant authorization is missing.' });
+            excluded.push({ ...base, criteria_evaluated: [{ criterion: 'centre_verification_and_authorization', state: 'not_passed' }], reason: 'Centre verification or transplant authorization is missing.' });
             continue;
         }
+        base.criteria_evaluated.push({ criterion: 'centre_verification_and_authorization', state: 'passed' });
         base.verification_state = 'verified';
         base.organ_service = organList(centre.organ_services).includes(organType);
         if (!base.organ_service) {
-            excluded.push({ ...base, status: 'INELIGIBLE', reason: 'The verified centre does not list this organ service.' });
+            excluded.push({ ...base, eligibility_state: 'ineligible', status: 'INELIGIBLE', criteria_evaluated: [...base.criteria_evaluated, { criterion: 'verified_organ_service', state: 'not_passed' }], reason: 'The verified centre does not list this organ service.' });
             continue;
         }
+        base.criteria_evaluated.push({ criterion: 'verified_organ_service', state: 'passed' });
         const coordinates = normalizeCoordinates(centre.latitude, centre.longitude);
         if (!coordinates) {
-            excluded.push({ ...base, reason: 'Verified centre coordinates are missing or invalid.' });
+            excluded.push({ ...base, criteria_evaluated: [...base.criteria_evaluated, { criterion: 'centre_coordinates', state: 'missing_or_invalid' }], reason: 'Verified centre coordinates are missing or invalid.' });
             continue;
         }
-        const route = routes.get(centre.id) || { status: 'unavailable', provider: null, calculated_at: null };
+        base.criteria_evaluated.push({ criterion: 'centre_coordinates', state: 'passed' });
+        const route = routes instanceof Map ? routes.get(centre.id) : null;
+        const usableRoute = route?.status === 'available' && Number.isFinite(route.distance_meters) && route.distance_meters >= 0 &&
+            Number.isFinite(route.duration_seconds) && route.duration_seconds >= 0
+            ? route : { status: 'unavailable', provider: route?.provider || null, calculated_at: route?.calculated_at || null };
         const straightLineMeters = originCoordinates ? haversineDistanceMeters(originCoordinates, coordinates) : null;
         const candidate = {
             ...base,
             logistics_candidate: true,
             clinical_status: 'UNVERIFIED',
+            eligibility_state: 'unverified',
             status: 'UNVERIFIED',
             reason: 'No approved organ-specific clinical rules or verified recipient compatibility data are available.',
-            route,
+            route: usableRoute,
+            logistics: { feasibility: usableRoute.status === 'available' ? 'route_available' : 'unknown', provider: usableRoute.provider || null,
+                calculated_at: usableRoute.calculated_at || null, freshness: usableRoute.calculated_at ? 'timestamped' : 'unknown' },
             straight_line_meters: straightLineMeters,
             map_url: originCoordinates ? generateExternalMapUrl(originCoordinates, coordinates) : null,
         };
-        if (route.status === 'available') routed.push(candidate);
+        if (usableRoute.status === 'available') routed.push(candidate);
         else pending.push(candidate);
     }
 
@@ -102,11 +147,11 @@ export function evaluateCentres({ organType, centres, routes, ruleVersion, origi
  * Waypoints format: lat,lon|lat,lon (latitude first, then longitude).
  */
 export async function fetchGeoapifyRoute(origin, destination, { apiKey, fetchImpl = fetch, timeoutMs = 7000, now = () => new Date().toISOString() } = {}) {
-    if (!apiKey) return { status: 'unavailable', provider: null, calculated_at: null };
+    if (!apiKey) return { status: 'unavailable', reason: 'missing_key', provider: null, calculated_at: null };
     const normOrigin = normalizeCoordinates(origin?.latitude, origin?.longitude);
     const normDest = normalizeCoordinates(destination?.latitude, destination?.longitude);
     if (!normOrigin || !normDest) {
-        return { status: 'unavailable', provider: null, calculated_at: null, error: 'Invalid coordinates' };
+        return { status: 'unavailable', reason: 'invalid_coordinates', provider: null, calculated_at: null };
     }
 
     try {
@@ -122,7 +167,7 @@ export async function fetchGeoapifyRoute(origin, destination, { apiKey, fetchImp
         });
 
         if (!response.ok) {
-            return { status: 'unavailable', provider: 'Geoapify', calculated_at: now(), http_status: response.status };
+            return { status: 'unavailable', reason: 'api_error', provider: 'Geoapify', calculated_at: now(), http_status: response.status };
         }
 
         const data = await response.json();
@@ -132,7 +177,7 @@ export async function fetchGeoapifyRoute(origin, destination, { apiKey, fetchImp
         const geometry = feature?.geometry;
 
         if (!Number.isFinite(distance) || distance < 0 || !Number.isFinite(time) || time < 0 || !validRouteGeometry(geometry)) {
-            return { status: 'unavailable', provider: 'Geoapify', calculated_at: now() };
+            return { status: 'unavailable', reason: 'invalid_response', provider: 'Geoapify', calculated_at: now() };
         }
 
         return {
@@ -143,8 +188,8 @@ export async function fetchGeoapifyRoute(origin, destination, { apiKey, fetchImp
             geometry,
             calculated_at: now(),
         };
-    } catch {
-        return { status: 'unavailable', provider: 'Geoapify', calculated_at: now() };
+    } catch (error) {
+        return { status: 'unavailable', reason: ['TimeoutError', 'AbortError'].includes(error?.name) ? 'timeout' : 'network_error', provider: 'Geoapify', calculated_at: now() };
     }
 }
 

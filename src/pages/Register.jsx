@@ -9,8 +9,10 @@ import { useI18n } from '../i18n.jsx';
 
 const ROLE_OPTIONS = [
     { id: 'donor', label: 'Donor', text: 'I want to donate blood' },
-    { id: 'recipient', label: 'Recipient', text: 'I need blood for a patient' },
+    { id: 'recipient', label: 'Recipient', text: 'I need blood or an organ request for a patient' },
     { id: 'bloodbank', label: 'Blood bank', text: 'I register a blood bank' },
+    { id: 'hospital', label: 'Hospital', text: 'I register a hospital transplant team' },
+    { id: 'organ_bank', label: 'Organ bank', text: 'I register an organ bank' },
 ];
 
 export default function Register() {
@@ -38,7 +40,7 @@ export default function Register() {
         try {
             const { confirm: _confirm, ...body } = form;
             const data = await api('/auth/register', { method: 'POST', body: { ...body, role } });
-            if (role === 'bloodbank') {
+            if (isOrganization) {
                 setMessage({ type: 'success', text: data.message });
             } else {
                 navigate('/login', { replace: true, state: { registered: true } });
@@ -50,7 +52,8 @@ export default function Register() {
         }
     }
 
-    const isBank = role === 'bloodbank';
+    const isOrganization = ['bloodbank', 'hospital', 'organ_bank'].includes(role);
+    const organizationName = role === 'hospital' ? 'Hospital name' : role === 'organ_bank' ? 'Organ bank name' : 'Blood bank name';
 
     return (
         <AuthLayout>
@@ -73,8 +76,8 @@ export default function Register() {
                 <Alert message={message} />
 
                 <div className="form-grid">
-                    <Field label={isBank ? t('Blood bank name') : t('Full name')}>
-                        <input required value={form.name} onChange={set('name')} autoComplete={isBank ? 'organization' : 'name'} />
+                    <Field label={isOrganization ? t(organizationName) : t('Full name')}>
+                        <input required value={form.name} onChange={set('name')} autoComplete={isOrganization ? 'organization' : 'name'} />
                     </Field>
                     <Field label={t('Email')}>
                         <input type="email" required value={form.email} onChange={set('email')} autoComplete="email" />
@@ -83,13 +86,13 @@ export default function Register() {
                         <PhoneInput value={form.phone} onChange={set('phone')} />
                     </Field>
                     <Field label={t('Region')}>
-                        <select value={form.region} onChange={set('region')} required={isBank}>
+                        <select value={form.region} onChange={set('region')} required={isOrganization}>
                             <option value="">{t('Select region')}</option>
                             {REGIONS.map((r) => <option key={r}>{r}</option>)}
                         </select>
                     </Field>
 
-                    {!isBank && (
+                    {!isOrganization && (
                         <Field label={t('Blood type')} hint={role === 'recipient'
                             ? t('Blood group of the patient, if known')
                             : t('Enter the group you know; a blood bank confirms it with a test at your first donation.')}>
@@ -104,13 +107,14 @@ export default function Register() {
                             <input type="date" required max={todayString()} value={form.date_of_birth} onChange={set('date_of_birth')} />
                         </Field>
                     )}
-                    {isBank && (
+                    {isOrganization && (
                         <>
                             <Field label={t('Address')}>
                                 <input value={form.address} onChange={set('address')} autoComplete="street-address" />
                             </Field>
-                            <Field label={t('Licence / registration number')}>
-                                <input value={form.license_number} onChange={set('license_number')} />
+                            <Field label={t('Registration identifier')}>
+                                <input required={role !== 'bloodbank'} value={role === 'bloodbank' ? form.license_number : form.registration_identifier || ''}
+                                    onChange={role === 'bloodbank' ? set('license_number') : set('registration_identifier')} />
                             </Field>
                         </>
                     )}
@@ -123,7 +127,7 @@ export default function Register() {
                     </Field>
                 </div>
 
-                {isBank && <p className="muted">{t('Blood bank accounts can log in after the Blood Bank Manager approves them.')}</p>}
+                {isOrganization && <p className="muted">{t('Organization accounts can log in after a platform administrator approves registration. Submitted identifiers and documents are not independently verified.')}</p>}
 
                 <button className="btn btn-primary btn-block" disabled={busy}>{busy ? t('Creating account…') : t('Register')}</button>
                 <p className="auth-switch">{t('Already registered?')} <Link to="/login">{t('Log in')}</Link></p>

@@ -16,6 +16,7 @@ import CampaignsPanel from './CampaignsPanel.jsx';
 import DonationDayForm from './DonationDayForm.jsx';
 import StockPanel from './StockPanel.jsx';
 import OrganMatching from '../../components/OrganMatching.jsx';
+import OrganRequestsPanel from '../../components/OrganRequestsPanel.jsx';
 
 export default function BloodBankDashboard() {
     const { user } = useAuth();
@@ -68,6 +69,7 @@ export default function BloodBankDashboard() {
             {tab === 'transfers' && <TransfersPanel state={transfers} stock={stock.data} onChange={reloadAll} />}
             {tab === 'appeals' && <AppealsPanel state={appeals} stock={stock.data} region={user.region} onChange={reloadAll} />}
             {tab === 'campaigns' && <CampaignsPanel state={campaigns} appointments={appointments.data} region={user.region} onChange={reloadAll} />}
+            {tab === 'organ-requests' && <OrganRequestsPanel />}
             {tab === 'organ-matching' && <OrganMatching />}
             {tab === 'transactions' && (
                 <Transactions donations={donations.data} requests={requests.data} transfers={transfers.data} removed={removed.data} bankId={user.id} />

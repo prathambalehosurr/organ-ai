@@ -1,38 +1,23 @@
-import { app } from '../app.js';
+import { app, demoHealthRouter } from '../app.js';
 import { config } from '../config.js';
 import { pool } from '../db.js';
+import { registerDemoHealth } from '../routes/demoHealth.js';
+import { startVerifiedDemoServer } from '../utils/demoServerStartup.js';
 
 async function start() {
-    if (process.env.DB_NAME !== 'obbs_demo' || config.db.database !== 'obbs_demo' || config.production) {
-        console.error('Demo API refused to start: expected a non-production obbs_demo configuration.');
-        process.exitCode = 1;
-        return;
-    }
-
     try {
-        const [[row]] = await pool.query('SELECT DATABASE() AS database_name');
-        if (row.database_name !== 'obbs_demo') throw new Error('Wrong database');
+        const target = await startVerifiedDemoServer({ argv: process.argv.slice(2), processDbName: process.env.DB_NAME,
+            configuredDatabase: config.db.database, production: config.production, pool,
+            registerHealth: (target) => registerDemoHealth(demoHealthRouter, pool, target),
+            listen: () => app.listen(config.port, process.env.HOST || '127.0.0.1', () => {
+                console.log(`Organ AI demo API running on http://127.0.0.1:${config.port}`);
+            }) });
+        console.log(`Connected to ${target}. Automatic expiry and reminder jobs are disabled for this demo session.`);
     } catch {
-        console.error('Demo API refused to start: the obbs_demo database could not be verified.');
+        console.error('Demo API refused to start: target configuration or connected database could not be verified.');
         await pool.end();
         process.exitCode = 1;
-        return;
     }
-
-    app.get('/api/demo-health', async (_req, res) => {
-        try {
-            const [[row]] = await pool.query('SELECT DATABASE() AS database_name');
-            if (row.database_name !== 'obbs_demo') throw new Error('Wrong database');
-            res.json({ status: 'ok', service: 'organ-ai-demo', database: 'obbs_demo' });
-        } catch {
-            res.status(503).json({ status: 'error' });
-        }
-    });
-
-    console.log('Connected to obbs_demo. Automatic expiry and reminder jobs are disabled for this demo session.');
-    app.listen(config.port, process.env.HOST || '127.0.0.1', () => {
-        console.log(`Organ AI demo API running on http://127.0.0.1:${config.port}`);
-    });
 }
 
 await start();

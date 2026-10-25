@@ -13,10 +13,12 @@ import { isBloodType, parseDate, today } from '../utils/rules.js';
 import { CREDENTIAL_RULE, cleanText, isEmail, isStrongPassword, phoneNumber } from '../utils/validate.js';
 
 const router = Router();
-const SELF_REGISTER_ROLES = ['donor', 'recipient', 'bloodbank'];
+const SELF_REGISTER_ROLES = ['donor', 'recipient', 'bloodbank', 'hospital', 'organ_bank'];
 
 const REGISTRATION_NOTICE = {
     bloodbank: { title: 'Blood bank awaiting approval', message: '{name} registered as a blood bank and is waiting for your approval.' },
+    hospital: { title: 'Hospital awaiting approval', message: '{name} registered as a hospital and is waiting for your approval.' },
+    organ_bank: { title: 'Organ bank awaiting approval', message: '{name} registered as an organ bank and is waiting for your approval.' },
     donor: { title: 'New user registered', message: '{name} registered as a donor.' },
     recipient: { title: 'New user registered', message: '{name} registered as a recipient.' },
 };
@@ -27,7 +29,7 @@ router.post('/register', ah(async (req, res) => {
     const name = cleanText(body.name, 120);
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
 
-    if (!SELF_REGISTER_ROLES.includes(role)) throw new HttpError(400, 'Role must be donor, recipient or bloodbank');
+    if (!SELF_REGISTER_ROLES.includes(role)) throw new HttpError(400, 'Invalid registration role');
     if (!name) throw new HttpError(400, 'Name is required');
     if (!isEmail(email)) throw new HttpError(400, 'A valid email address is required');
     if (!isStrongPassword(body.password)) throw new HttpError(400, CREDENTIAL_RULE);
@@ -40,34 +42,44 @@ router.post('/register', ah(async (req, res) => {
             throw new HttpError(400, 'A valid date of birth is required for donors');
         }
     }
-    if (role === 'bloodbank' && !cleanText(body.region)) throw new HttpError(400, 'Region is required for blood banks');
+    if (['bloodbank', 'hospital', 'organ_bank'].includes(role) && !cleanText(body.region)) throw new HttpError(400, 'Region is required for organizations');
+    if (['hospital', 'organ_bank'].includes(role) && !cleanText(body.registration_identifier ?? body.license_number, 80))
+        throw new HttpError(400, 'Organization registration identifier is required');
 
     const existing = await query('SELECT id FROM users WHERE email = ?', [email]);
     if (existing.length) throw new HttpError(409, 'An account with this email already exists');
 
     const passwordHash = await bcrypt.hash(body.password, 10);
-    const status = role === 'bloodbank' ? 'pending' : 'approved';
+    const organizationRole = ['hospital', 'organ_bank'].includes(role);
+    const status = role === 'bloodbank' || organizationRole ? 'pending' : 'approved';
     const profile = role === 'bloodbank' && body.license_number
         ? JSON.stringify({ license_number: cleanText(body.license_number, 60) })
         : null;
 
-    const result = await query(
-        `INSERT INTO users (role, status, name, email, password_hash, phone, blood_type, date_of_birth, region, address, profile, language)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [role, status, name, email, passwordHash, phone, body.blood_type || null,
-            role === 'donor' ? body.date_of_birth : (parseDate(body.date_of_birth) ? body.date_of_birth : null),
-            cleanText(body.region, 80), cleanText(body.address, 200), profile, req.lang]);
-
-    await notifyRole('admin', { category: 'registration', ...REGISTRATION_NOTICE[role], vars: { name } });
-    await audit(req, 'auth.register', {
-        actor: { id: result.insertId, name, role }, entityType: 'user', entityId: result.insertId, details: { role },
+    const userId = await withTransaction(async (q) => {
+        const result = await q(
+            `INSERT INTO users (role, status, name, email, password_hash, phone, blood_type, date_of_birth, region, address, profile, language)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [role, status, name, email, passwordHash, phone, body.blood_type || null,
+                role === 'donor' ? body.date_of_birth : (parseDate(body.date_of_birth) ? body.date_of_birth : null),
+                cleanText(body.region, 80), cleanText(body.address, 200), profile, req.lang]);
+        const id = result.insertId;
+        if (organizationRole) {
+            const org = await q(`INSERT INTO organizations (organization_type, name, registration_identifier, region, address, created_by)
+                VALUES (?, ?, ?, ?, ?, ?)`, [role, name, cleanText(body.registration_identifier ?? body.license_number, 80),
+                cleanText(body.region, 80), cleanText(body.address, 200), id]);
+            await q('INSERT INTO organization_memberships (organization_id, user_id, staff_role) VALUES (?, ?, ?)', [org.insertId, id, 'administrator']);
+        }
+        await notifyRole('admin', { category: 'registration', ...REGISTRATION_NOTICE[role], vars: { name } }, q);
+        await audit(req, 'auth.register', { actor: { id, name, role }, entityType: 'user', entityId: id, details: { role } }, q);
+        return id;
     });
 
-    const [user] = await query(`SELECT ${PUBLIC_USER_FIELDS} FROM users WHERE id = ?`, [result.insertId]);
+    const [user] = await query(`SELECT ${PUBLIC_USER_FIELDS} FROM users WHERE id = ?`, [userId]);
     res.status(201).json({
         user: publicUser(user),
         message: req.t(status === 'pending'
-            ? 'Registration received. The Blood Bank Manager must approve this blood bank before you can log in.'
+            ? 'Registration received. A platform administrator must approve this organization before you can log in.'
             : 'Account created. You can now log in.'),
     });
 }));

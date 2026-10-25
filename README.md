@@ -6,6 +6,7 @@ Full bilingual support in **English** and **Kannada (ಕನ್ನಡ)**. Built w
 Maintained by Pratham Balehosur
 
 Windows and macOS demo setup instructions are in [DEMO-SETUP.md](DEMO-SETUP.md).
+The PostgreSQL migration is in progress; the current API still uses MariaDB. See [PostgreSQL migration status](docs/postgresql-migration.md).
 
 ## Highlights
 
@@ -19,9 +20,28 @@ See [CHANGELOG.md](CHANGELOG.md) and [docs/TRANSFORMATION_PLAN.md](docs/TRANSFOR
 
 ## Organ logistics decision support
 
+### Organization-scoped transplant foundation
+
+Hospitals and organ banks can register for administrator review. After approval, the registering
+account receives an active membership in its own organization. Hospital transplant requests and
+organ-bank inventory are private to that organization; duplicate submissions are rejected and
+cancellation/withdrawal operations serialize concurrent attempts. Recommendations currently show
+an unverified evaluation with clinical rules and allocation policy disabled, without exposing bank
+inventory details. The hospital workspace lists request history and shows missing information and
+required human checks; the bank workspace records, lists, and withdraws inventory. These records do
+not authorize offers, clinical decisions, organ release, or transport.
+
+Platform administrators can review blood-bank, hospital, and organ-bank registrations in the **Organization approvals** inbox, search by organization name or registration number, request corrections, and record reasoned decisions. Approval activates the applicant account and its single initial organization membership; it does not mark identity, credentials, or documents as independently verified. Additional staff invitations and organization profile editing are not yet available.
+
+The manager's **Activity → Audit log** shows organization approvals and transplant request/inventory events. It is manager-only; hospital and organ-bank accounts cannot read the shared audit endpoint. To demonstrate the organization workflow, seed the synthetic `obbs_demo` dataset using the steps below, start the demo API/UI, sign in as `manager@demo.local` using its generated password in the ignored `.local/demo-credentials.json`, and open **Organization approvals**. Log out, register a synthetic hospital and organ bank, then sign back in as the manager and approve both. Sign in to each approved account to create a hospital request and bank inventory record; return to the hospital request and select **Explain candidates**. The explanation remains unverified and lists missing clinical information and required human checks. No inventory candidate is disclosed.
+
 The hospital-only prototype compares logistics for manager-recorded retrieval events against existing organ requests. Blood-bank accounts can submit a centre profile; a manager must verify its identity, current authorization reference, expiry date, and organ services before it can enter the logistics comparison. Profiles are linked to existing accounts; local donor pledges and free-text request hospital names are never treated as verified donors, retrieval events, or transplant centres.
 
 Clinical eligibility rules are disabled. Each result remains unverified and requires authorized transplant-clinician review. A successful road route uses the Geoapify Routing API; multi-centre evaluations use the Geoapify Route Matrix API. Without a Geoapify key or when routing fails, the interface reports routing unavailable and shows no road ETA or ETA-based rank. Route queries contain hospital coordinates only. They contain no patient or donor identity.
+
+Saved evaluation explanations include request, retrieval event, policy version, correlation ID, timestamp, explicit centre/service/coordinate checks, missing clinical information, required human checks, and separate route freshness/feasibility. Route order is logistical only; it does not express clinical priority. The separate organization-scoped workspace stores hospital requests and bank inventory privately; hospital-facing recommendations expose no candidate or inventory details while policy is unconfigured.
+
+In the legacy logistics workspace, selecting a candidate previews a Geoapify road route from the selected retrieval-event centre to that candidate centre. This is not an inventory-source match: `organ_inventory` has no source-centre relationship and hospital requests have no destination-centre link. The separate transport controls create simulated records only; existing `approved`/`matched` request labels are historical and do not establish clinical approval, allocation, dispatch, or delivery. Status updates for legacy organ requests remain read-only.
 
 For a local setup, add `GEOAPIFY_API_KEY` to `server/.env` to enable road routing, then apply the additive schema with `cd server && npm run db:migrate`. Without a routing key, the feature remains usable but road ETA and route ranking are unavailable. Run `cd server && npm run seed:organ-logistics` to add fictional Bengaluru hospitals, an active retrieval event, and a sample kidney request; generated demo credentials are kept in the private `.local/demo-credentials.json` file. Do not use real patient data in tests or treat this feature as a NOTTO/SOTTO integration or allocation system. Evidence and rule governance are documented in [docs/organ-matching-evidence.md](docs/organ-matching-evidence.md).
 
@@ -78,7 +98,7 @@ npm run dev                   # API on http://localhost:5000
 
 # 2. Frontend (new terminal, project root)
 npm install
-npm run dev                   # open http://localhost:5173
+npm run dev                   # open http://localhost:5173 (127.0.0.1:5173 is also allowed locally)
 ```
 
 There is no default manager password. A fresh Windows setup generates a private
@@ -101,16 +121,19 @@ creating/resetting that account.
 
 ### Karnataka synthetic platform demo
 
-The isolated Karnataka demo dataset uses a separate MySQL database named `obbs_demo` on the configured MySQL server (for this setup: `localhost:3306`). The command is pinned to that name and refuses to use `obbs`; the app's normal `DB_NAME` remains `obbs`.
+The isolated Karnataka demo dataset uses a separate MySQL database named `obbs_demo` on the configured MySQL server (for this setup: `localhost:3306`). The seeder is pinned to that name. It connects without selecting a default database and queries only `information_schema` and `obbs_demo`. Before applying, confirm the configured MySQL account is authorized to create and populate this demo database. The demo database must be absent or already carry this seeder's marker; unrecognized existing databases are refused.
 
-From `server/`, inspect the plan, then create the dataset:
+From `server/`, use a process-only setting so the seeder opens its connection with no default schema selected. Inspect the plan first; a fresh-target dry run creates nothing:
 
-```bash
+```powershell
+$env:DB_NAME = 'mysql'
 npm run seed:karnataka-demo -- --target obbs_demo --dry-run
+# Review that the output names only obbs_demo and has the expected planned counts.
+# Run this next command only after reviewing that dry-run output.
 npm run seed:karnataka-demo -- --target obbs_demo --apply
 ```
 
-The seed includes fictional manager, bank, donor and recipient accounts, stock bags, appointments, requests, transfers, campaigns, appeal examples, notifications, audit entries and informational organ records. It sends no messages or provider requests. The synthetic account emails and generated passwords are kept locally in the ignored `.local/demo-credentials.json`; do not copy that file into source control. Organ clinical evaluation and matching remain disabled, with no retrieval events, route cache or transports created.
+The seed includes fictional manager, bank, donor and recipient accounts (including `organ-recipient@demo.local`, which uses the existing Recipient role and dashboard), stock bags, appointments, requests, transfers, campaigns, appeal examples, notifications, audit entries and informational organ records. It sends no messages or provider requests. The synthetic account emails and generated passwords are kept locally in the ignored `.local/demo-credentials.json`; do not copy that file into source control. Organ clinical evaluation and matching remain disabled, with no retrieval events, route cache or transports created.
 
 To run the local UI against this dataset without editing `server/.env`, use process-local PowerShell overrides. In a terminal from `server/`, start the API:
 
@@ -123,8 +146,7 @@ $env:SMTP_HOST = ''
 $env:SMTP_USER = ''
 $env:SMTP_PASSWORD = ''
 $env:SMTP_FROM = ''
-$env:GEOAPIFY_API_KEY = ''
-npm run dev
+npm run start:demo
 ```
 
 Confirm the API startup log says it connected to `obbs_demo`; `/api/health` reports `database: connected` but does not return the schema name. In another terminal from the project root, start the UI with a matching proxy:
@@ -135,7 +157,7 @@ $env:OBBS_API_PORT = '5001'
 npm run dev
 ```
 
-The API's scheduled expiry and donor-reminder checks also run against the selected database. All writes therefore stay in `obbs_demo`; blank SMTP and Geoapify overrides prevent email and external routing. If you choose different ports, update `CLIENT_ORIGIN`, `OBBS_WEB_PORT` and `OBBS_API_PORT` together.
+`start:demo` verifies the selected database is exactly `obbs_demo` and disables scheduled expiry/reminder jobs. All app writes therefore stay in `obbs_demo`; SMTP is disabled. Geoapify routing uses the optional key inherited by the server or stored in `server/.env`. Without a key, the preview clearly reports that routing is unavailable and shows no road ETA. If you choose different ports, update `CLIENT_ORIGIN`, `OBBS_WEB_PORT` and `OBBS_API_PORT` together.
 
 To remove only this demo database, run `npm run clean:karnataka-demo` from `server/`. Cleanup is hard-pinned to `obbs_demo`, checks its dataset marker, and refuses when the application database is configured as `obbs_demo`; it cannot target `obbs`. It also leaves the local credential file in place. Verify the target before cleanup because the command removes the entire marked `obbs_demo` database.
 
@@ -262,6 +284,11 @@ src/
 | PATCH | /api/blood-requests/:id/delivery | Blood bank (ready, dispatched, received); requester (received) |
 | GET/POST/PATCH | /api/inter-bank-requests | Blood bank |
 | GET/POST/PATCH | /api/notifications | All / manager sends |
+| GET | /api/transplant/requests and /:id | Approved hospital staff (own organization; selected request fields only) |
+| POST | /api/transplant/requests and /:id/cancel | Approved hospital staff (own organization) |
+| GET | /api/transplant/audit | Approved hospital or organ-bank staff (own organization's transplant events only) |
+| GET/POST | /api/transplant/inventory and /:id/withdraw | Approved organ-bank staff (own organization) |
+| GET | /api/audit | Blood Bank Manager (platform-wide audit log) |
 | GET | /api/notifications/email | Any logged-in user (is email set up?); the manager also sees counts |
 | POST | /api/notifications/email/test | Blood Bank Manager (send a test email) |
 | GET | /api/notifications/stream | Any logged-in user (Server-Sent Events) |

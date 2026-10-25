@@ -4,7 +4,7 @@ import cookieParser from 'cookie-parser';
 import csrf from 'csurf';
 import helmet from 'helmet';
 import { authLimiter } from './middleware/security.js';
-import { config } from './config.js';
+import { clientOrigins, config } from './config.js';
 import { query } from './db.js';
 import appealRoutes from './routes/appeals.js';
 import appointmentRoutes from './routes/appointments.js';
@@ -20,16 +20,19 @@ import organRoutes from './routes/organs.js';
 import publicRoutes from './routes/public.js';
 import reportRoutes from './routes/reports.js';
 import stockRoutes from './routes/stock.js';
+import transplantRoutes from './routes/transplant.js';
 import userRoutes from './routes/users.js';
 import { HttpError } from './utils/http.js';
+import { serverErrorLogDetails } from './utils/serverErrorLog.js';
 import { language, translate } from './utils/i18n.js';
 
 export const app = express();
+export const demoHealthRouter = express.Router();
 
 app.disable('x-powered-by');
 if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
 app.use(helmet());
-const origins = config.clientOrigin.split(',').map((o) => o.trim());
+const origins = clientOrigins(config.clientOrigin, config.production);
 app.use(cors({ origin: origins, credentials: true }));
 app.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');
@@ -76,7 +79,9 @@ app.use('/api/appeals', appealRoutes);
 app.use('/api/campaigns', campaignRoutes);
 app.use('/api/donors', donorRoutes);
 app.use('/api/organs', organRoutes);
+app.use('/api/transplant', transplantRoutes);
 app.use('/api/audit', auditRoutes);
+app.use('/api/demo-health', demoHealthRouter);
 
 app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Endpoint not found')));
 
@@ -100,6 +105,6 @@ app.use((err, req, res, _next) => {
     if (err.code === 'ER_CHECK_CONSTRAINT_VIOLATED' || err.errno === 4025) {
         return reply(409, 'The change would make stock negative');
     }
-    console.error(err);
+    console.error('[api:error]', JSON.stringify(serverErrorLogDetails(err)));
     reply(500, 'Something went wrong on the server');
 });

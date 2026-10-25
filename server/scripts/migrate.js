@@ -7,7 +7,7 @@ import { pool, query } from '../db.js';
 import { expiryDate, today } from '../utils/rules.js';
 
 // Tables added after the first release; their CREATE TABLE statements are read from schema.sql.
-const TABLES = ['deferrals', 'donor_appeals', 'appeal_recipients', 'blood_units', 'audit_log', 'password_resets', 'campaigns', 'organ_pledges', 'organ_requests', 'organ_transplant_centres', 'organ_retrieval_events', 'organ_matching_rule_sets', 'organ_matching_evaluations', 'organ_matching_decisions', 'organ_route_cache', 'organ_transports'];
+const TABLES = ['deferrals', 'donor_appeals', 'appeal_recipients', 'blood_units', 'audit_log', 'password_resets', 'campaigns', 'organ_pledges', 'organizations', 'organization_memberships', 'organ_requests', 'organ_inventory', 'organ_transplant_centres', 'organ_retrieval_events', 'organ_matching_rule_sets', 'organ_matching_evaluations', 'organ_matching_decisions', 'organ_route_cache', 'organ_transports'];
 
 /*
  * When bag tracking starts, each counted unit becomes a bag. Donations at the same bank and group
@@ -92,6 +92,8 @@ const COLUMNS = [
     { table: 'notifications', column: 'email_attempts', definition: 'TINYINT UNSIGNED NOT NULL DEFAULT 0 AFTER email_status' },
     { table: 'notifications', column: 'emailed_at', definition: 'DATETIME NULL AFTER email_attempts' },
     { table: 'organ_route_cache', column: 'geometry', definition: 'JSON NULL AFTER duration_seconds' },
+    { table: 'organ_requests', column: 'organization_id', definition: 'INT UNSIGNED NULL AFTER recipient_id' },
+    { table: 'organ_requests', column: 'submission_key', definition: 'VARCHAR(80) NULL AFTER organization_id' },
 ];
 
 // Indexes added after the first release: [table, index name, columns].
@@ -103,6 +105,8 @@ const INDEXES = [
 const ENUMS = [
     ['appointments', 'status', "ENUM('pending', 'approved', 'completed', 'rejected', 'deferred') NOT NULL DEFAULT 'pending'", 'deferred'],
     ['users', 'language', "ENUM('en', 'kn', 'sw') NOT NULL DEFAULT 'en'", 'kn'],
+    ['users', 'role', "ENUM('donor', 'recipient', 'bloodbank', 'hospital', 'organ_bank', 'admin') NOT NULL", 'hospital'],
+    ['organ_requests', 'status', "ENUM('pending', 'approved', 'matched', 'transplanted', 'rejected', 'cancelled') NOT NULL DEFAULT 'pending'", 'cancelled'],
 ];
 
 async function columnType(table, column) {
@@ -171,6 +175,17 @@ export async function migrate() {
                 throw err;
             }
         }
+    }
+    const [requestForeignKey] = await query(
+        `SELECT 1 FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'organ_requests'
+          AND COLUMN_NAME = 'organization_id' AND REFERENCED_TABLE_NAME = 'organizations'`, [config.db.database]);
+    if (!requestForeignKey) {
+        await query('ALTER TABLE organ_requests ADD CONSTRAINT fk_organ_requests_org FOREIGN KEY (organization_id) REFERENCES organizations (id) ON DELETE RESTRICT');
+        applied.push('foreign key organ_requests.organization_id');
+    }
+    if (!(await indexExists('organ_requests', 'uq_organ_request_submission'))) {
+        await query('ALTER TABLE organ_requests ADD UNIQUE KEY uq_organ_request_submission (organization_id, submission_key)');
+        applied.push('unique key organ_requests.submission_key');
     }
     await query(
         `INSERT IGNORE INTO organ_matching_rule_sets (rule_version, source_reference, definition, approval_status, effective_date, change_history)

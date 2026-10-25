@@ -107,6 +107,19 @@ test('TC07 Profile data after login has no password or hash', async () => {
     assert.equal(data.user.password_hash, undefined);
 });
 
+test('Organ recipient uses the existing recipient role and can log in', async () => {
+    const email = `organ-recipient-${RUN}@test.local`;
+    const registration = await api('POST', '/auth/register', { body: {
+        role: 'recipient', name: 'Synthetic Organ Recipient', email, password: PASSWORD, region: 'Bengaluru Urban',
+    } });
+    assert.equal(registration.status, 201);
+    assert.equal(registration.data.user.role, 'recipient');
+    const session = await login(email, PASSWORD);
+    assert.equal(session.status, 200);
+    assert.equal(session.data.user.role, 'recipient');
+    assert.equal((await api('GET', '/organs/requests', { token: session.data.token })).status, 200);
+});
+
 test('TC08 New blood bank logs in before approval', async () => {
     s.bankAEmail = `banka${RUN}@test.local`;
     s.bankBEmail = `bankb${RUN}@test.local`;
@@ -124,19 +137,134 @@ test('TC09 Manager approves two blood banks', async () => {
     assert.equal(res.status, 200, 'Manager login failed - run npm run create-admin');
     s.admin = res.data.token;
 
-    const { data: pending } = await api('GET', '/users?role=bloodbank&status=pending', { token: s.admin });
+    const forbiddenReview = await api('PATCH', '/users/1/registration-review', { token: s.donor, body: { decision: 'approved' } });
+    assert.equal(forbiddenReview.status, 403);
+
+    const { data: pending } = await api('GET', '/users/approvals?state=pending', { token: s.admin });
     for (const email of [s.bankAEmail, s.bankBEmail]) {
         const bank = pending.find((u) => u.email === email);
-        const approve = await api('PATCH', `/users/${bank.id}/status`, { token: s.admin, body: { status: 'approved' } });
+        const approve = await api('PATCH', `/users/${bank.id}/registration-review`, { token: s.admin, body: { decision: 'approved' } });
         assert.equal(approve.status, 200);
         assert.equal(approve.data.user.status, 'approved');
+        assert.equal(approve.data.user.verified, false, 'registration approval must not imply credential verification');
+        const bypass = await api('PATCH', `/users/${bank.id}/status`, { token: s.admin, body: { status: 'approved' } });
+        assert.equal(bypass.status, 409, 'bank registration decisions must use the review workflow');
     }
+
+    const infoEmail = `bankinfo${RUN}@test.local`;
+    await api('POST', '/auth/register', { body: { role: 'bloodbank', name: 'Test Bank Needs Information', email: infoEmail, password: PASSWORD, region: 'Dodoma', license_number: 'TEST-REG-42' } });
+    const { data: needsInfoRows } = await api('GET', `/users/approvals?state=pending&search=${encodeURIComponent('TEST-REG-42')}`, { token: s.admin });
+    const infoBank = needsInfoRows.find((u) => u.email === infoEmail);
+    const askInfo = await api('PATCH', `/users/${infoBank.id}/registration-review`, { token: s.admin, body: { decision: 'needs_information', corrections: ['Provide current registration evidence'] } });
+    assert.equal(askInfo.status, 200);
+    const { data: infoQueue } = await api('GET', '/users/approvals?state=needs_information', { token: s.admin });
+    assert.ok(infoQueue.some((u) => u.id === infoBank.id));
+    const duplicate = await api('PATCH', `/users/${infoBank.id}/registration-review`, { token: s.admin, body: { decision: 'needs_information', corrections: ['Provide current registration evidence'] } });
+    assert.equal(duplicate.status, 409);
+    const noReason = await api('PATCH', `/users/${infoBank.id}/registration-review`, { token: s.admin, body: { decision: 'rejected' } });
+    assert.equal(noReason.status, 400);
 
     const a = await login(s.bankAEmail, PASSWORD);
     const b = await login(s.bankBEmail, PASSWORD);
     assert.equal(a.status, 200);
     assert.equal(b.status, 200);
     [s.bankA, s.bankAId, s.bankB, s.bankBId] = [a.data.token, a.data.user.id, b.data.token, b.data.user.id];
+});
+
+test('TC09a Transplant requests and inventory are organization-scoped and state changes serialize', async () => {
+    assert.equal((await api('GET', '/transplant/requests')).status, 401);
+    assert.equal((await api('GET', '/transplant/inventory')).status, 401);
+    assert.equal((await api('GET', '/transplant/audit')).status, 401);
+    assert.equal((await api('GET', '/transplant/requests', { token: s.donor })).status, 403);
+    assert.equal((await api('GET', '/transplant/inventory', { token: s.donor })).status, 403);
+    const registerOrg = async (role, suffix) => {
+        const email = `${role}-${suffix}-${RUN}@test.local`;
+        const reg = await api('POST', '/auth/register', { body: { role, name: `Test ${role} ${suffix}`, email, password: PASSWORD,
+            region: 'Dodoma', address: 'Test address', registration_identifier: `REG-${role}-${suffix}-${RUN}` } });
+        assert.equal(reg.status, 201);
+        return { email };
+    };
+    const hospitalA = await registerOrg('hospital', 'a');
+    const hospitalB = await registerOrg('hospital', 'b');
+    const organBankA = await registerOrg('organ_bank', 'a');
+    const organBankB = await registerOrg('organ_bank', 'b');
+    const { data: pending } = await api('GET', '/users/approvals?state=pending', { token: s.admin });
+    for (const email of [hospitalA.email, hospitalB.email, organBankA.email, organBankB.email]) {
+        const user = pending.find((item) => item.email === email);
+        assert.ok(user, `approval inbox contains ${email}`);
+        assert.ok(user.registration_identifier);
+        const decision = await api('PATCH', `/users/${user.id}/registration-review`, { token: s.admin, body: { decision: 'approved' } });
+        assert.equal(decision.status, 200);
+        assert.equal(decision.data.user.verified, false);
+    }
+    const loginOrg = async ({ email }) => (await login(email, PASSWORD)).data.token;
+    const hA = await loginOrg(hospitalA), hB = await loginOrg(hospitalB);
+    const bA = await loginOrg(organBankA), bB = await loginOrg(organBankB);
+    const reqA = await api('POST', '/transplant/requests', { token: hA, body: { submission_key: `case-a-${RUN}`, patient_name: 'Synthetic patient A',
+        organ_type: 'kidneys', blood_type: 'O+', urgency: 'urgent', doctor_name: 'Synthetic clinician', doctor_phone: '+919876543210' } });
+    const reqB = await api('POST', '/transplant/requests', { token: hB, body: { submission_key: `case-b-${RUN}`, patient_name: 'Synthetic patient B',
+        organ_type: 'kidneys', blood_type: 'A+', urgency: 'normal', doctor_name: 'Synthetic clinician', doctor_phone: '+919876543210' } });
+    assert.equal(reqA.status, 201); assert.equal(reqB.status, 201);
+    const globalRequests = await api('GET', '/organs/requests', { token: s.admin });
+    const bankRequests = await api('GET', '/organs/requests', { token: s.bankA });
+    assert.equal(globalRequests.status, 200);
+    assert.ok([reqA.data.request.id, reqB.data.request.id].every((id) => globalRequests.data.requests.some((row) => row.id === id)));
+    assert.equal(bankRequests.status, 200);
+    assert.equal(bankRequests.data.requests.some((row) => [reqA.data.request.id, reqB.data.request.id].includes(row.id)), false,
+        'blood-bank staff must not see requests owned by another hospital organization');
+    assert.equal((await api('PUT', `/organs/requests/${reqA.data.request.id}/status`, {
+        token: s.bankA, body: { status: 'approved' },
+    })).status, 409, 'legacy status changes are rejected for every authenticated role');
+    assert.equal((await api('POST', '/transplant/requests', { token: hA, body: { submission_key: `case-a-${RUN}`, organ_type: 'kidneys', blood_type: 'O+', urgency: 'normal', patient_name: 'Duplicate', doctor_name: 'Doctor', doctor_phone: '+919876543210' } })).status, 409);
+    const crossRequest = await api('GET', `/transplant/requests/${reqA.data.request.id}`, { token: hB });
+    assert.equal(crossRequest.status, 404);
+    assert.doesNotMatch(JSON.stringify(crossRequest.data), /Synthetic patient A|doctor_phone|organization_id/);
+    assert.equal((await api('GET', `/transplant/requests/${reqA.data.request.id}`, { token: s.donor })).status, 403);
+    assert.equal((await api('GET', `/transplant/requests/${reqA.data.request.id}`)).status, 401);
+    const ownRequest = await api('GET', `/transplant/requests/${reqA.data.request.id}`, { token: hA });
+    assert.equal(ownRequest.status, 200);
+    assert.equal(ownRequest.data.request.patient_name, 'Synthetic patient A');
+    for (const key of ['recipient_id', 'organization_id', 'submission_key', 'rejection_reason', 'doctor_reg_no'])
+        assert.equal(Object.hasOwn(ownRequest.data.request, key), false, `request detail omits ${key}`);
+    assert.equal((await api('GET', '/transplant/audit', { token: s.donor })).status, 403);
+    assert.equal((await api('GET', '/transplant/inventory', { token: hA })).status, 403);
+    assert.equal((await api('GET', `/transplant/requests/${reqA.data.request.id}`, { token: bA })).status, 403);
+    const inventory = await api('POST', '/transplant/inventory', { token: bA, body: { inventory_reference: `organ-a-${RUN}`, organ_type: 'kidneys' } });
+    assert.equal(inventory.status, 201);
+    assert.equal(inventory.data.inventory.verification_status, 'unverified');
+    assert.equal((await api('POST', '/transplant/inventory', { token: bA, body: { inventory_reference: `organ-a-${RUN}`, organ_type: 'kidneys' } })).status, 409);
+    const inventoryB = await api('POST', '/transplant/inventory', { token: bB, body: { inventory_reference: `organ-b-${RUN}`, organ_type: 'kidneys' } });
+    assert.equal(inventoryB.status, 201);
+    const hospitalAudit = await api('GET', '/transplant/audit', { token: hA });
+    assert.equal(hospitalAudit.status, 200);
+    assert.ok(hospitalAudit.data.entries.some((entry) => entry.entity_id === reqA.data.request.id));
+    assert.ok(!hospitalAudit.data.entries.some((entry) => entry.entity_id === reqB.data.request.id));
+    assert.doesNotMatch(JSON.stringify(hospitalAudit.data), /Synthetic patient|doctor_phone|submission_key|correlationId|organization_id/);
+    const bankAudit = await api('GET', '/transplant/audit', { token: bA });
+    assert.equal(bankAudit.status, 200);
+    assert.ok(bankAudit.data.entries.some((entry) => entry.entity_id === inventory.data.inventory.id));
+    assert.ok(!bankAudit.data.entries.some((entry) => entry.entity_id === inventoryB.data.inventory.id));
+    assert.ok(!JSON.stringify(bankAudit.data).includes(`organ-a-${RUN}`));
+    assert.equal((await api('GET', '/transplant/audit', { token: hA })).data.entries.some((entry) => entry.entity_type === 'organ_inventory'), false);
+    assert.equal((await api('GET', `/transplant/inventory`, { token: hA })).status, 403);
+    assert.equal((await api('POST', `/transplant/inventory/${inventory.data.inventory.id}/withdraw`, { token: bB })).status, 404);
+    const concurrentWithdraw = await Promise.all([
+        api('POST', `/transplant/inventory/${inventory.data.inventory.id}/withdraw`, { token: bA }),
+        api('POST', `/transplant/inventory/${inventory.data.inventory.id}/withdraw`, { token: bA }),
+    ]);
+    assert.deepEqual(concurrentWithdraw.map((result) => result.status).sort(), [200, 409]);
+    const recommendations = await api('GET', `/transplant/requests/${reqA.data.request.id}/recommendations`, { token: hA });
+    assert.equal(recommendations.status, 200);
+    assert.equal(recommendations.data.clinical_rules_enabled, false);
+    assert.equal(recommendations.data.allocation_policy, 'unconfigured');
+    assert.deepEqual(recommendations.data.recommendations, []);
+    assert.equal(recommendations.data.evaluation_state, 'unverified');
+    assert.doesNotMatch(JSON.stringify(recommendations.data), /inventory_id|organization_id|centre_name|inventory_reference|Test organ bank/);
+    const concurrentCancel = await Promise.all([
+        api('POST', `/transplant/requests/${reqA.data.request.id}/cancel`, { token: hA }),
+        api('POST', `/transplant/requests/${reqA.data.request.id}/cancel`, { token: hA }),
+    ]);
+    assert.deepEqual(concurrentCancel.map((result) => result.status).sort(), [200, 409]);
 });
 
 test('TC10 API request without a token', async () => {
@@ -716,7 +844,7 @@ test('TC46 Important actions are recorded with who did them, to whom and when', 
     const { status, data } = await auditLog(`?userId=${s.bankAId}`);
     assert.equal(status, 200);
     const find = (action) => data.entries.find((e) => e.action === action);
-    const approval = find('user.status');
+    const approval = find('user.organization_review');
     assert.equal(approval.actor_role, 'admin');
     assert.equal(approval.subject_name, 'Test Bank A');
     assert.ok(approval.created_at);

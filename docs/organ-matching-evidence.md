@@ -1,6 +1,20 @@
 # Organ matching rule evidence and governance
 
-**Reviewed:** 19 October 2026. This document records evidence reviewed for a hospital-level prototype. It does not declare any source to be a current production rule.
+**Reviewed:** 23 October 2026. This document records evidence reviewed for a hospital-level prototype. It does not declare any source to be a current production rule.
+
+## Research reviewed for the matching explanation slice
+
+| Source | Publication details / jurisdiction | Design implication and limitation |
+|---|---|---|
+| Kargar et al., [Organ transportation and allocation problem under medical uncertainty](https://doi.org/10.1016/j.tre.2020.101841) | *Transportation Research Part E*, 134 (2020), 101841. Liver allocation/transport case study; not Indian allocation policy. | Treat clinical objectives and transport measures as distinct, and make uncertainty visible. Its optimization model and parameters are not imported as clinical rules. |
+| Firuzpour et al., [AI-driven kidney organ allocation systematic review](https://doi.org/10.1186/s12882-025-04576-4) | *BMC Nephrology*, 26, article 639 (published 14 Nov 2025). International literature review. | The review reports limited actionable policy integration, real-world validation, and consistent fairness implementation. This supports retaining a transparent non-clinical decision-support state; its reported model metrics are not validation for this app. |
+| Pruinelli et al., [Transforming liver transplant allocation with AI/ML](https://pubmed.ncbi.nlm.nih.gov/39994720/) | *BMC Medical Informatics and Decision Making*, 25, 98 (published 24 Feb 2025), DOI 10.1186/s12911-025-02890-3. Review search covered studies through June 2023; largely US/international evidence. | Identifies interpretability, generalizability, and missing benefit-model limitations. Publication in 2025 does not mean its evidence base includes later work or establishes Indian policy. |
+| Ding et al., [FairAlloc](https://pubmed.ncbi.nlm.nih.gov/41230243/) | *Journal of Healthcare Informatics Research*, 9(4), 703–719 (2025), DOI 10.1007/s41666-025-00206-8. Evaluated using US OPTN data. | A learned fairness-aware liver ranking research framework is not transferable to Indian governance or validated for this application; no learned score is used here. |
+| Melehy et al., [Liver transplant donor-recipient matching with offline reinforcement learning](https://doi.org/10.1038/s41746-026-02529-1) | *npj Digital Medicine*, 9, article 351 (published 16 Mar 2026). Retrospective US SRTR data. | Results are retrospective research, not prospective clinical validation or Indian allocation authority. No reinforcement learning is used. |
+
+The verified kidney allocation PDF and NOTTO manual remain source references below, but the publicly linked copies did not expose reliable version/effective-date text in this review. The linked NOTTO overview describes the national network; it does not make one national ordering applicable to every organ and state. Accordingly, no Indian clinical compatibility or priority rule was activated by this work.
+
+Engineering choices in this slice: keep the existing configured rule version disabled; report centre verification and organ-service checks as explicit evidence; expose missing clinical inputs and human checks; label routes as logistical feasibility only; order available routes by ETA, then distance, then stable centre ID; and attach a request/event/correlation identifier and creation timestamp to each candidate explanation. These are auditability choices, not clinical findings or allocation policy.
 
 ## Sources and relevant findings
 
@@ -18,6 +32,12 @@
 The Ministry of Health's [NOTTO overview](https://www.dghs.mohfw.gov.in/notto.php) identifies NOTTO as the national program organization and describes a national network of NOTTO, ROTTOs, SOTTOs, and registered hospitals. It also distinguishes the official citizen pledge portal from a local pledge record. This platform's existing pledges are therefore never treated as proof of an available organ or official transplant registration.
 
 ## What the prototype enables
+
+The organization-scoped transplant workspace adds hospital-owned requests and organ-bank-owned
+inventory records. Its recommendation endpoint passes available inventory through the shared
+explanation helper, then withholds candidate details from the hospital response. Candidates remain
+unverified; no compatibility rules, allocation ordering, offers, or release decisions are enabled.
+This foundation does not alter the legacy logistics review flow described below.
 
 - A blood-bank account may submit a centre profile. Its hospital name comes from the existing account; the user cannot enter a different name as proof.
 - A manager must record verification and authorization evidence references, dates, and approved organ services. These are staff assertions pending external verification, not a live NOTTO registry check.

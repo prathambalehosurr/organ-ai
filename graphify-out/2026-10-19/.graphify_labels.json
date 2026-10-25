@@ -1,0 +1,15 @@
+{
+  "0": "useI18n",
+  "1": "i18n.jsx",
+  "3": "validate.js",
+  "5": "package.json",
+  "6": "seed-history.js",
+  "8": "report.js",
+  "10": "api.test.js",
+  "12": "utils/stock.js",
+  "18": "migrate.js",
+  "19": "load.js",
+  "22": "public/sw.js",
+  "23": "server/locales/sw.js",
+  "24": "src/locales/sw.js"
+}

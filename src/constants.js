@@ -95,6 +95,8 @@ export const ROLE_LABELS = {
     donor: 'Donor',
     recipient: 'Recipient',
     bloodbank: 'Blood Bank',
+    hospital: 'Hospital',
+    organ_bank: 'Organ Bank',
     admin: 'Blood Bank Manager',
 };
 
