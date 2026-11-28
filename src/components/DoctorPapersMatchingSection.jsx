@@ -385,6 +385,7 @@ export default function DoctorPapersMatchingSection() {
                     <div style={{ gridColumn: '1 / -1', marginTop: '0.5rem' }}>
                         <button
                             type="submit"
+                            onClick={handleCalculate}
                             className="btn btn-primary"
                             disabled={calculateAction.busy}
                             style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}

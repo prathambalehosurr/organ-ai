@@ -3,6 +3,9 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { ORGAN_TYPES, phoneNumber, URGENCY } from '../utils/validate.js';
 import { parseId } from '../utils/http.js';
+import { app } from '../app.js';
+import { seedOrganLogisticsData } from '../scripts/seed-organ-logistics.js';
+import { query } from '../db.js';
 
 test('Organ Donation: ORGAN_TYPES contains the required major organs and tissues', () => {
     const expected = ['corneas', 'kidneys', 'liver', 'heart', 'lungs', 'pancreas', 'tissues'];
@@ -339,5 +342,162 @@ test('Regression: Organ request submission handles response and distinguishes re
     assert.equal(formState.hospital, 'Victoria Hospital');
     assert.equal(message.type, 'error');
     assert.equal(message.text, 'Something went wrong on the server');
+});
+
+test('Live API Integration: organ matching endpoints, ranked waitlist, doctor papers and clinical score', async (t) => {
+    try {
+        let seedResult;
+        try {
+            seedResult = await seedOrganLogisticsData();
+        } catch (err) {
+            if (err.code === 'ECONNREFUSED' || err.message?.includes('connect ECONNREFUSED')) {
+                t.skip('Skipping live organ API integration test: MySQL database is offline.');
+                return;
+            }
+            throw err;
+        }
+
+        const server = app.listen(0, '127.0.0.1');
+        await new Promise((resolve) => server.on('listening', resolve));
+        const { port } = server.address();
+        const baseUrl = `http://127.0.0.1:${port}`;
+
+        try {
+            // 1. Fetch CSRF token
+            const csrfRes = await fetch(`${baseUrl}/api/csrf-token`, {
+                headers: { Origin: 'http://localhost:5173' },
+            });
+            assert.equal(csrfRes.status, 200, 'CSRF endpoint must return 200');
+            const csrfCookie = csrfRes.headers.get('set-cookie');
+            assert.ok(csrfCookie, 'CSRF cookie must be set');
+            const { token: csrfToken } = await csrfRes.json();
+            assert.ok(csrfToken, 'CSRF token must be present');
+
+            // 2. Authenticate as transplant coordinator
+            const credsFile = await readFile(new URL('../../.local/demo-credentials.json', import.meta.url), 'utf8');
+            const creds = JSON.parse(credsFile);
+            const coordinatorEmail = 'retrieval-hospital@demo.local';
+            const coordinatorPassword = creds[coordinatorEmail];
+
+            const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Origin: 'http://localhost:5173',
+                    'X-CSRF-Token': csrfToken,
+                    Cookie: csrfCookie,
+                },
+                body: JSON.stringify({
+                    email: coordinatorEmail,
+                    password: coordinatorPassword,
+                }),
+            });
+            assert.equal(loginRes.status, 200, 'Login as coordinator must return 200');
+            const authCookie = loginRes.headers.get('set-cookie');
+            assert.ok(authCookie, 'Auth session cookie must be set');
+
+            const sessionCookies = `${csrfCookie.split(';')[0]}; ${authCookie.split(';')[0]}`;
+
+            // 3. GET /api/organs/matching/doctor-papers
+            const papersRes = await fetch(`${baseUrl}/api/organs/matching/doctor-papers`, {
+                headers: {
+                    Origin: 'http://localhost:5173',
+                    Cookie: sessionCookies,
+                },
+            });
+            assert.equal(papersRes.status, 200, 'doctor-papers endpoint must return 200');
+            const papersData = await papersRes.json();
+            assert.ok(papersData.citations, 'doctor-papers must return citations');
+            assert.ok(papersData.tiers, 'doctor-papers must return NOTTO cascade tiers');
+            assert.ok(papersData.citations.KDRI_RAO_2009.metric.includes('KDRI / KDPI'));
+            assert.ok(papersData.citations.EPTS_OPTN_2014.metric.includes('EPTS'));
+            assert.equal(papersData.citations.KDRI_RAO_2009.journal, 'Transplantation');
+            assert.ok(papersData.citations.EPTS_OPTN_2014.authors.includes('OPTN / UNOS'));
+
+            // 4. POST /api/organs/matching/events/:eventId/rank-recipients
+            const rankRes = await fetch(`${baseUrl}/api/organs/matching/events/${seedResult.kidneyEventId}/rank-recipients`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Origin: 'http://localhost:5173',
+                    'X-CSRF-Token': csrfToken,
+                    Cookie: sessionCookies,
+                },
+                body: JSON.stringify({}),
+            });
+            assert.equal(rankRes.status, 200, 'rank-recipients endpoint must return 200');
+            const rankData = await rankRes.json();
+
+            assert.equal(rankData.donorOrgan.id, seedResult.kidneyEventId);
+            assert.ok(rankData.rankedCount > 0, 'Must have at least one eligible ranked candidate');
+            assert.ok(rankData.excludedCount > 0, 'Must have at least one excluded candidate');
+            assert.equal(rankData.rankedCandidates.length, rankData.rankedCount);
+            assert.equal(rankData.excludedCandidates.length, rankData.excludedCount);
+
+            // Verify sorting: strictly sorted by NOTTO tier ascending, then composite score descending
+            for (let i = 0; i < rankData.rankedCandidates.length - 1; i += 1) {
+                const current = rankData.rankedCandidates[i];
+                const next = rankData.rankedCandidates[i + 1];
+                assert.ok(
+                    current.nottoTier.id <= next.nottoTier.id,
+                    `Candidate at rank ${i + 1} tier (${current.nottoTier.id}) must be <= rank ${i + 2} tier (${next.nottoTier.id})`
+                );
+                if (current.nottoTier.id === next.nottoTier.id) {
+                    assert.ok(
+                        current.totalScore >= next.totalScore,
+                        `Within same tier, candidate at rank ${i + 1} score (${current.totalScore}) must be >= rank ${i + 2} score (${next.totalScore})`
+                    );
+                }
+            }
+
+            // Verify excluded candidates with exact rejection reasons
+            const excludedReasons = rankData.excludedCandidates.map((c) => c.reasonCode);
+            assert.ok(excludedReasons.includes('ABO_INCOMPATIBLE'), 'Must exclude candidate with ABO_INCOMPATIBLE reason');
+            assert.ok(excludedReasons.includes('POSITIVE_CROSSMATCH'), 'Must exclude candidate with POSITIVE_CROSSMATCH reason');
+
+            // Verify audit log entry in DB
+            const [auditRow] = await query(
+                `SELECT * FROM audit_log
+                 WHERE action = 'organ.waitlist_ranked' AND entity_id = ?
+                 ORDER BY id DESC LIMIT 1`,
+                [seedResult.kidneyEventId]
+            );
+            assert.ok(auditRow, 'An audit log entry with action organ.waitlist_ranked must be written to DB');
+            const auditDetails = typeof auditRow.details === 'string' ? JSON.parse(auditRow.details) : auditRow.details;
+            assert.equal(auditDetails.eventId, seedResult.kidneyEventId);
+            assert.equal(auditDetails.rankedCount, rankData.rankedCount);
+            assert.equal(auditDetails.excludedCount, rankData.excludedCount);
+
+            // 5. POST /api/organs/matching/clinical-score
+            const scoreRes = await fetch(`${baseUrl}/api/organs/matching/clinical-score`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Origin: 'http://localhost:5173',
+                    'X-CSRF-Token': csrfToken,
+                    Cookie: sessionCookies,
+                },
+                body: JSON.stringify({
+                    organType: 'kidneys',
+                    donorBloodType: 'A+',
+                    recipientBloodType: 'A+',
+                    donorHla: 'A*02, A*24; B*07, B*44; DR*04, DR*15',
+                    recipientHla: 'A*02, A*24; B*07, B*44; DR*04, DR*15',
+                    crossmatchStatus: 'Negative',
+                }),
+            });
+            assert.equal(scoreRes.status, 200, 'clinical-score endpoint must return 200');
+            const scoreData = await scoreRes.json();
+            const scoreObj = scoreData.score || scoreData;
+            assert.ok(scoreObj.compositeScore > 0, 'Composite score must be positive');
+            assert.ok(scoreObj.clinicalOutcome, 'Clinical outcome must be returned');
+            assert.equal(scoreObj.hla.mismatchCount, 0, 'Matching HLA must report 0 mismatches');
+        } finally {
+            server.close();
+        }
+    } catch (err) {
+        console.error('LIVE INTEGRATION TEST FAILED:', err);
+        throw err;
+    }
 });
 

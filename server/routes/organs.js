@@ -196,7 +196,7 @@ router.post('/matching/events/:eventId/rank-recipients', requireRole(...STAFF_RO
     // 1. Load active retrieval event and host centre
     const [event] = await query(
         `SELECT e.id, e.organ_type, e.centre_id, e.event_reference, e.created_at,
-                c.latitude, c.longitude, u.name AS centre_name, u.region, u.district, u.address
+                c.latitude, c.longitude, u.name AS centre_name, u.region, u.address
          FROM organ_retrieval_events e
          JOIN organ_transplant_centres c ON c.id = e.centre_id
          JOIN users u ON u.id = c.user_id
@@ -229,8 +229,8 @@ router.post('/matching/events/:eventId/rank-recipients', requireRole(...STAFF_RO
         bloodType: donorBloodType,
         centreId: event.centre_id,
         centreName: event.centre_name,
-        district: event.district || 'Bengaluru Urban',
-        city: event.district || 'Bengaluru',
+        district: event.region || 'Bengaluru Urban',
+        city: event.region || 'Bengaluru',
         state: 'Karnataka',
         age: donorAssessment ? Number(donorAssessment.chronological_age) : 40,
         donorType: donorAssessment ? donorAssessment.donor_type : 'DBD',
@@ -245,7 +245,7 @@ router.post('/matching/events/:eventId/rank-recipients', requireRole(...STAFF_RO
         `SELECT r.id, r.recipient_id, r.hospital, r.district, r.organ_type, r.blood_type,
                 r.urgency, r.patient_name, r.created_at, r.status,
                 u.name AS recipient_name, u.date_of_birth, u.blood_type AS user_blood_type,
-                u.region AS user_region, u.district AS user_district, u.status AS user_status
+                u.region AS user_region, u.status AS user_status
          FROM organ_requests r
          JOIN users u ON u.id = r.recipient_id
          WHERE r.organ_type = ? AND r.status IN ('pending', 'approved') AND u.status = 'approved'
@@ -277,6 +277,12 @@ router.post('/matching/events/:eventId/rank-recipients', requireRole(...STAFF_RO
             return found?.numeric_value != null ? Number(found.numeric_value) : null;
         };
 
+        const candDistrict = r.district || r.user_region || 'Bengaluru';
+        const candState = (candDistrict.toLowerCase().includes('chennai') || candDistrict.toLowerCase().includes('tamil nadu')) ? 'Tamil Nadu'
+            : (candDistrict.toLowerCase().includes('delhi')) ? 'Delhi'
+            : 'Karnataka';
+        const candRegion = candState === 'Delhi' ? 'Northern' : 'Southern';
+
         const liverLabs = r.organ_type === 'liver' ? {
             bilirubin: extractNum('bilirubin') ?? 2.0,
             inr: extractNum('inr') ?? 1.3,
@@ -297,10 +303,10 @@ router.post('/matching/events/:eventId/rank-recipients', requireRole(...STAFF_RO
             recipientId: r.recipient_id,
             patientName: r.patient_name || r.recipient_name,
             hospital: r.hospital,
-            district: r.district || r.user_district,
-            city: r.district || 'Bengaluru',
-            state: 'Karnataka',
-            region: r.user_region || 'Southern',
+            district: candDistrict,
+            city: candDistrict,
+            state: candState,
+            region: candRegion,
             organType: r.organ_type,
             bloodType: recipAssessment?.blood_type || r.blood_type || r.user_blood_type,
             urgency: r.urgency,
@@ -311,7 +317,7 @@ router.post('/matching/events/:eventId/rank-recipients', requireRole(...STAFF_RO
             crossmatchStatus: xmLab ? xmLab.text_value : (recipAssessment?.crossmatch_verified ? 'Negative' : null),
             liverLabs,
             kidneyHistory,
-            weightKg: 68,
+            weightKg: extractNum('weight') ?? 68,
         };
     }));
 

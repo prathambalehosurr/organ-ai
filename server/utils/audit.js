@@ -68,6 +68,7 @@ export const AUDIT_ACTIONS = {
     'organ.transport_status_changed': 'Recorded simulated transport milestone for request {requestId}: {status}',
     'organ.donor_assessment_created': 'Recorded clinical donor assessment for event {eventId} ({donorType}, {bloodType})',
     'organ.donor_assessment_verified': 'Verified clinical donor assessment {assessmentId} for event {eventId}',
+    'organ.waitlist_ranked': 'Ranked waiting recipients for organ retrieval event {eventId}: {rankedCount} eligible, {excludedCount} excluded',
     'organ.recipient_assessment_created': 'Recorded clinical recipient assessment sequence {sequence} for request {requestId}',
     'organ.recipient_assessment_verified': 'Verified clinical recipient assessment {assessmentId} for request {requestId}',
     'organ.recipient_assessment_amended': 'Superseded clinical recipient assessment {oldId} with new active assessment {newId} for request {requestId}',

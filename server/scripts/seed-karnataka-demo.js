@@ -339,7 +339,94 @@ async function seed(db) {
             [ids[r.recipient], `DEMO Fictional Transplant Hospital ${i + 1}`, recipients[i].district, r.organ, r.blood, r.urgency,
                 `DEMO Patient ${i + 1} (fictional)`, `DEMO Clinician ${i + 1} (fictional)`, r.status,
                 r.status === 'rejected' ? 'DEMO ONLY — fictional review outcome.' : null, demoReason]);
+        ids[r.recipient + '_organ_req'] = result.insertId;
         auditEntries.push(['organ_request', result.insertId, ids[r.recipient], { status: r.status, demo_only: true }]);
+    }
+
+    // Ensure clinical assessment extension tables exist for decision support
+    await db.query(`
+        CREATE TABLE IF NOT EXISTS organ_recipient_clinical_assessments (
+            id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            request_id INT UNSIGNED NOT NULL,
+            sequence_number INT UNSIGNED NOT NULL DEFAULT 1,
+            is_current_active TINYINT(1) NOT NULL DEFAULT 1,
+            blood_type ENUM('O-', 'O+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+') NOT NULL,
+            dialysis_history_confirmed TINYINT(1) NOT NULL DEFAULT 0,
+            dialysis_first_date DATE NULL,
+            severity_variables_verified TINYINT(1) NOT NULL DEFAULT 0,
+            crossmatch_verified TINYINT(1) NOT NULL DEFAULT 0,
+            assessment_status ENUM('PRELIMINARY', 'VERIFIED', 'SUPERSEDED') NOT NULL DEFAULT 'PRELIMINARY',
+            assessed_by_clinician_id INT UNSIGNED NOT NULL,
+            verified_by_user_id INT UNSIGNED NULL,
+            verified_at DATETIME NULL,
+            effective_from DATETIME NOT NULL,
+            expires_at DATETIME NULL,
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            CONSTRAINT uq_recipient_request_seq UNIQUE (request_id, sequence_number)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
+    await db.query(`
+        CREATE TABLE IF NOT EXISTS organ_clinical_lab_results (
+            id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            donor_assessment_id INT UNSIGNED NULL,
+            recipient_assessment_id INT UNSIGNED NULL,
+            test_panel ENUM('BIOCHEMISTRY', 'HEMATOLOGY', 'IMMUNOLOGY', 'SEROLOGY', 'HISTOPATHOLOGY') NOT NULL,
+            test_code_loinc VARCHAR(16) NULL,
+            test_canonical_name VARCHAR(64) NOT NULL,
+            numeric_value DECIMAL(10,3) NULL,
+            text_value VARCHAR(128) NULL,
+            unit_of_measure VARCHAR(32) NULL,
+            reference_range_low DECIMAL(10,3) NULL,
+            reference_range_high DECIMAL(10,3) NULL,
+            sampled_at DATETIME NOT NULL,
+            reported_at DATETIME NULL,
+            performing_facility VARCHAR(128) NOT NULL,
+            verification_status ENUM('PRELIMINARY', 'VERIFIED', 'CORRECTED') NOT NULL DEFAULT 'PRELIMINARY',
+            verified_by_pathologist VARCHAR(64) NULL,
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
+    // Seed verified clinical baselines for kidney & liver requests
+    if (ids['recipient_one_organ_req']) {
+        const [a1] = await db.query(
+            `INSERT INTO organ_recipient_clinical_assessments
+             (request_id, sequence_number, is_current_active, blood_type, dialysis_history_confirmed,
+              crossmatch_verified, severity_variables_verified, assessment_status, assessed_by_clinician_id, verified_by_user_id, verified_at, effective_from)
+             VALUES (?, 1, 1, 'O+', 1, 1, 1, 'VERIFIED', ?, ?, NOW(), NOW())`,
+            [ids['recipient_one_organ_req'], ids.manager, ids.manager]
+        );
+        await db.query(
+            `INSERT INTO organ_clinical_lab_results
+             (recipient_assessment_id, test_panel, test_canonical_name, numeric_value, text_value, sampled_at, performing_facility, verification_status)
+             VALUES
+             (?, 'IMMUNOLOGY', 'HLA_TYPING', NULL, 'A*01, A*02; B*08, B*44; DR*03, DR*04', NOW(), 'DEMO Lab', 'VERIFIED'),
+             (?, 'IMMUNOLOGY', 'CROSSMATCH', NULL, 'Negative', NOW(), 'DEMO Lab', 'VERIFIED'),
+             (?, 'BIOCHEMISTRY', 'SERUM_CREATININE', 5.5, '5.5', NOW(), 'DEMO Lab', 'VERIFIED')`,
+            [a1.insertId, a1.insertId, a1.insertId]
+        );
+    }
+    if (ids['recipient_two_organ_req']) {
+        const [a2] = await db.query(
+            `INSERT INTO organ_recipient_clinical_assessments
+             (request_id, sequence_number, is_current_active, blood_type, dialysis_history_confirmed,
+              crossmatch_verified, severity_variables_verified, assessment_status, assessed_by_clinician_id, verified_by_user_id, verified_at, effective_from)
+             VALUES (?, 1, 1, 'A+', 0, 1, 1, 'VERIFIED', ?, ?, NOW(), NOW())`,
+            [ids['recipient_two_organ_req'], ids.manager, ids.manager]
+        );
+        await db.query(
+            `INSERT INTO organ_clinical_lab_results
+             (recipient_assessment_id, test_panel, test_canonical_name, numeric_value, text_value, sampled_at, performing_facility, verification_status)
+             VALUES
+             (?, 'IMMUNOLOGY', 'CROSSMATCH', NULL, 'Negative', NOW(), 'DEMO Lab', 'VERIFIED'),
+             (?, 'BIOCHEMISTRY', 'SERUM_BILIRUBIN', 3.8, '3.8', NOW(), 'DEMO Lab', 'VERIFIED'),
+             (?, 'BIOCHEMISTRY', 'INR', 2.1, '2.1', NOW(), 'DEMO Lab', 'VERIFIED'),
+             (?, 'BIOCHEMISTRY', 'SERUM_CREATININE', 2.0, '2.0', NOW(), 'DEMO Lab', 'VERIFIED'),
+             (?, 'BIOCHEMISTRY', 'SERUM_SODIUM', 131.0, '131.0', NOW(), 'DEMO Lab', 'VERIFIED')`,
+            [a2.insertId, a2.insertId, a2.insertId, a2.insertId, a2.insertId]
+        );
     }
 
     for (const bank of stockProfiles) {

@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-11-28 — Live E2E Integration & UI Smoke Testing for Organ Matching
+
+- Enriched demo seed scripts (`server/scripts/seed-organ-logistics.js` and `server/scripts/seed-karnataka-demo.js`) to populate verified clinical assessments, HLA typings, MELD-Na labs, EPTS fields, and crossmatch tests:
+  - Spans all 5 NOTTO cascade tiers (Host Hospital, City Metro, State SOTTO, Regional ROTTO, National NOTTO).
+  - Explicitly includes biological exclusion candidates (`ABO_INCOMPATIBLE` and `POSITIVE_CROSSMATCH`) alongside eligible high-urgency and pediatric recipients.
+  - Generates the clinical tables (`organ_donor_clinical_assessments`, `organ_recipient_clinical_assessments`, `organ_clinical_lab_results`) if not already present.
+- Registered audit action template `'organ.waitlist_ranked'` in `server/utils/audit.js` for recording batch waitlist ranking operations (`action = 'organ.waitlist_ranked'`).
+- Fixed SQL column mapping in `POST /api/organs/matching/events/:eventId/rank-recipients` (`server/routes/organs.js`) to derive candidate districts and states from `r.district` and `u.region` without querying non-existent `u.district`.
+- Added end-to-end integration test suite in `server/tests/organs.test.js`:
+  - Spins up ephemeral server, fetches CSRF, authenticates as transplant coordinator, calls `GET /api/organs/matching/doctor-papers`, `POST /api/organs/matching/events/:eventId/rank-recipients`, and `POST /api/organs/matching/clinical-score`.
+  - Asserts strict NOTTO tier and score ordering, exclusions with exact rejection reasons, and audit log row creation.
+- Created and executed headless Playwright E2E UI smoke test (`scripts/smoke-test-ui.mjs`):
+  - Authenticates as transplant coordinator, navigates to Organ Matching -> Ranked Waitlist, selects donor event #1, confirms rendered candidates across NOTTO cascade tiers, tier badges, score breakdown, and excluded candidates table.
+  - Switches to Doctor Papers & Clinical Matching, runs interactive calculator simulator, and confirms 97% compatibility output with zero console errors and zero failed network requests.
+- Added explicit `type="submit"` on `src/pages/Login.jsx` submit button and wired direct click handling on the Clinical Simulator button in `src/components/DoctorPapersMatchingSection.jsx`.
+
+Validation: 206 unit and integration tests executed (`npm run test:unit` in `server/` with 205 passed, 1 skipped POSIX ACL check, 0 failed); live API integration test passed in 1.64s; Playwright E2E smoke test passed with 0 console errors and 0 failed network requests; frontend `npm run lint` (0 errors) and `npm run build` (Vite build successful in 1.68s).
+
 ## 2026-11-28 — Batch Waitlist Ranking, NOTTO Allocation Cascade & Citation Attribution
 
 - Implemented multi-recipient batch waitlist-ranking algorithm `rankRecipientsForOrgan(donorOrgan, waitingRecipients, options)` in `server/utils/clinicalMatchingAlgorithms.js`:
