@@ -49,12 +49,15 @@ This document compiles the foundational peer-reviewed doctor papers, mathematica
 
 ---
 
-### 2.2 Kidney Longevity Matching & Survival (EPTS & KDPI)
+### 2.2 Kidney Longevity Matching & Survival (KDRI/KDPI & EPTS)
+
+* **Kidney Donor Risk Index (KDRI / KDPI):** Derived by **Rao PS et al. (2009)** to quantify deceased-donor kidney quality and graft failure risk.
+* **Estimated Post-Transplant Survival (EPTS):** Formulated and governed by the **OPTN / UNOS Kidney Allocation System (KAS)** to predict recipient post-transplant survival and longevity matching.
 
 | Paper Citation | Journal / Year | Key Contribution |
 |---|---|---|
-| **Rao PS, Schaubel DE, Guidinger MK, et al.** *A Comprehensive Risk Quantification Score for Deceased Donor Kidneys: The Kidney Donor Risk Index (KDRI).* | *Transplantation*, 2009;88(2):231–236. [DOI: 10.1097/TP.0b013e3181ac620b](https://doi.org/10.1097/TP.0b013e3181ac620b) | Derived multivariable Cox model combining donor age, height, weight, hypertension, diabetes, cause of death, creatinine, and HCV to assess post-transplant graft failure risk. |
-| **OPTN / UNOS Kidney Transplantation Committee.** *A Guide to Calculating and Interpreting the Estimated Post-Transplant Survival (EPTS) Score.* | *OPTN/HRSA Technical Guidance*, 2014 (revised 2024). | Established the standard 4-variable Cox survival model (Age, Diabetes, Prior Solid Organ Transplant, Dialysis Vintage) for longevity matching. |
+| **Rao PS, Schaubel DE, Guidinger MK, et al.** *A Comprehensive Risk Quantification Score for Deceased Donor Kidneys: The Kidney Donor Risk Index (KDRI).* | *Transplantation*, 2009;88(2):231–236. [DOI: 10.1097/TP.0b013e3181ac620b](https://doi.org/10.1097/TP.0b013e3181ac620b) | **KDRI / KDPI Model:** Derived multivariable Cox model combining donor age, height, weight, hypertension, diabetes, cause of death, creatinine, and HCV to assess post-transplant graft failure risk. |
+| **OPTN / UNOS Kidney Transplantation Committee.** *A Guide to Calculating and Interpreting the Estimated Post-Transplant Survival (EPTS) Score.* | *OPTN/HRSA Technical Guidance*, 2014 (revised 2024). | **EPTS Model:** Established the standard 4-variable Cox survival model (Age, Diabetes, Prior Solid Organ Transplant, Dialysis Vintage) for recipient longevity matching. |
 | **Massie AB, Leanza J, Fahmy LM, et al.** *High-KDPI kidneys for high-EPTS recipients: the allocation dilemma.* | *American Journal of Transplantation*, 2016;16(8):2508–2514. [DOI: 10.1111/ajt.13788](https://doi.org/10.1111/ajt.13788) | Validated the utility of pairing the top 20% longest-living recipients (EPTS $\le 20\%$) with highest-longevity kidneys (KDPI $\le 20\%$). |
 
 #### Exact EPTS Mathematical Formula (OPTN/UNOS):

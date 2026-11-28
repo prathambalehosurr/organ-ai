@@ -10,6 +10,7 @@ import OrganTransportSection from './OrganTransportSection.jsx';
 import OrganTransportMap from './OrganTransportMap.jsx';
 import ClinicalAssessmentSection from './ClinicalAssessmentSection.jsx';
 import DoctorPapersMatchingSection from './DoctorPapersMatchingSection.jsx';
+import RankedWaitlistSection from './RankedWaitlistSection.jsx';
 import '../organ-matching.css';
 
 const ORGANS = ['corneas', 'kidneys', 'liver', 'heart', 'lungs', 'pancreas', 'tissues'];
@@ -149,6 +150,14 @@ export default function OrganMatching() {
                 </button>
                 <button
                     type="button"
+                    className={`matching-subtab-btn ${subTab === 'waitlist' ? 'active' : ''}`}
+                    onClick={() => setSubTab('waitlist')}
+                >
+                    <Icon name="users" size={17} />
+                    <span>{t('Ranked Waitlist')}</span>
+                </button>
+                <button
+                    type="button"
                     className={`matching-subtab-btn ${subTab === 'transports' ? 'active' : ''}`}
                     onClick={() => setSubTab('transports')}
                 >
@@ -163,6 +172,8 @@ export default function OrganMatching() {
                 <ClinicalAssessmentSection />
             ) : subTab === 'papers' ? (
                 <DoctorPapersMatchingSection />
+            ) : subTab === 'waitlist' ? (
+                <RankedWaitlistSection />
             ) : (
                 <>
                 {/* Clinical Safety Banner */}

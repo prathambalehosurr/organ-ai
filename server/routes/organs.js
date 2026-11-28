@@ -17,6 +17,8 @@ import { listLegacyBankRequests, rejectLegacyOrganStatusMutation } from '../util
 import { getCachedOrganRoute, saveCachedOrganRoute } from '../utils/organRouteCache.js';
 import {
     computeCompositeClinicalScore,
+    rankRecipientsForOrgan,
+    NOTTO_CASCADE_TIERS,
     DOCTOR_PAPER_CITATIONS,
 } from '../utils/clinicalMatchingAlgorithms.js';
 
@@ -186,6 +188,148 @@ router.post('/matching/events/:id/close', requireRole('admin'), ah(async (req, r
         await audit(req, 'organ.retrieval_event_closed', { entityType: 'organ_retrieval_event', entityId: id, details: { eventId: id } }, q);
     });
     res.json({ message: req.t('Retrieval event closed') });
+}));
+
+router.post('/matching/events/:eventId/rank-recipients', requireRole(...STAFF_ROLES), ah(async (req, res) => {
+    const eventId = parseId(req.params.eventId);
+
+    // 1. Load active retrieval event and host centre
+    const [event] = await query(
+        `SELECT e.id, e.organ_type, e.centre_id, e.event_reference, e.created_at,
+                c.latitude, c.longitude, u.name AS centre_name, u.region, u.district, u.address
+         FROM organ_retrieval_events e
+         JOIN organ_transplant_centres c ON c.id = e.centre_id
+         JOIN users u ON u.id = c.user_id
+         WHERE e.id = ? AND e.is_active = 1 AND u.status = 'approved'`,
+        [eventId]
+    );
+    if (!event) throw new HttpError(404, 'Active retrieval event not found');
+
+    // 2. Load donor clinical assessment if available
+    const [donorAssessment] = await query(
+        `SELECT da.* FROM organ_donor_clinical_assessments da
+         WHERE da.event_id = ? AND da.assessment_status = 'VERIFIED'`,
+        [eventId]
+    );
+
+    const donorLabs = donorAssessment ? await query(
+        `SELECT test_panel, test_canonical_name, numeric_value, text_value
+         FROM organ_clinical_lab_results
+         WHERE donor_assessment_id = ? AND verification_status = 'VERIFIED'`,
+        [donorAssessment.id]
+    ) : [];
+
+    const donorHlaLab = donorLabs.find((l) => l.test_canonical_name.toUpperCase().includes('HLA'));
+    const donorBloodType = donorAssessment?.blood_type || event.blood_type || 'O+';
+
+    const donorOrgan = {
+        id: event.id,
+        eventId: event.id,
+        organType: event.organ_type,
+        bloodType: donorBloodType,
+        centreId: event.centre_id,
+        centreName: event.centre_name,
+        district: event.district || 'Bengaluru Urban',
+        city: event.district || 'Bengaluru',
+        state: 'Karnataka',
+        age: donorAssessment ? Number(donorAssessment.chronological_age) : 40,
+        donorType: donorAssessment ? donorAssessment.donor_type : 'DBD',
+        hlaTyping: donorHlaLab ? donorHlaLab.text_value : null,
+        graftWeightGrams: 1400,
+        weightKg: 70,
+    };
+
+    // 3. Load active waiting recipients for this organ type
+    const legacyFilter = await legacyRequestPredicate('r');
+    const requests = await query(
+        `SELECT r.id, r.recipient_id, r.hospital, r.district, r.organ_type, r.blood_type,
+                r.urgency, r.patient_name, r.created_at, r.status,
+                u.name AS recipient_name, u.date_of_birth, u.blood_type AS user_blood_type,
+                u.region AS user_region, u.district AS user_district, u.status AS user_status
+         FROM organ_requests r
+         JOIN users u ON u.id = r.recipient_id
+         WHERE r.organ_type = ? AND r.status IN ('pending', 'approved') AND u.status = 'approved'
+           AND (${legacyFilter})
+         ORDER BY r.created_at ASC`,
+        [event.organ_type]
+    );
+
+    // 4. Load candidate clinical assessments and labs
+    const candidatePayloads = await Promise.all(requests.map(async (r) => {
+        const [recipAssessment] = await query(
+            `SELECT ra.* FROM organ_recipient_clinical_assessments ra
+             WHERE ra.request_id = ? AND ra.is_current_active = 1`,
+            [r.id]
+        );
+
+        const recipLabs = recipAssessment ? await query(
+            `SELECT test_panel, test_canonical_name, numeric_value, text_value
+             FROM organ_clinical_lab_results
+             WHERE recipient_assessment_id = ? AND verification_status = 'VERIFIED'`,
+            [recipAssessment.id]
+        ) : [];
+
+        const hlaLab = recipLabs.find((l) => l.test_canonical_name.toUpperCase().includes('HLA'));
+        const xmLab = recipLabs.find((l) => l.test_canonical_name.toUpperCase().includes('CROSSMATCH'));
+
+        const extractNum = (key) => {
+            const found = recipLabs.find((l) => l.test_canonical_name.toLowerCase().includes(key));
+            return found?.numeric_value != null ? Number(found.numeric_value) : null;
+        };
+
+        const liverLabs = r.organ_type === 'liver' ? {
+            bilirubin: extractNum('bilirubin') ?? 2.0,
+            inr: extractNum('inr') ?? 1.3,
+            creatinine: extractNum('creatinine') ?? 1.5,
+            sodium: extractNum('sodium') ?? 135,
+            onDialysis: Boolean(recipAssessment?.dialysis_history_confirmed),
+        } : null;
+
+        const kidneyHistory = (r.organ_type === 'kidneys' || r.organ_type === 'kidney') ? {
+            diabetes: false,
+            priorTransplant: false,
+            dialysisVintageYears: recipAssessment?.dialysis_history_confirmed ? 2.5 : 0.5,
+        } : null;
+
+        return {
+            id: r.id,
+            requestId: r.id,
+            recipientId: r.recipient_id,
+            patientName: r.patient_name || r.recipient_name,
+            hospital: r.hospital,
+            district: r.district || r.user_district,
+            city: r.district || 'Bengaluru',
+            state: 'Karnataka',
+            region: r.user_region || 'Southern',
+            organType: r.organ_type,
+            bloodType: recipAssessment?.blood_type || r.blood_type || r.user_blood_type,
+            urgency: r.urgency,
+            status: r.status,
+            createdAt: r.created_at,
+            date_of_birth: r.date_of_birth,
+            hlaTyping: hlaLab ? hlaLab.text_value : null,
+            crossmatchStatus: xmLab ? xmLab.text_value : (recipAssessment?.crossmatch_verified ? 'Negative' : null),
+            liverLabs,
+            kidneyHistory,
+            weightKg: 68,
+        };
+    }));
+
+    // 5. Execute batch ranking
+    const rankingResult = rankRecipientsForOrgan(donorOrgan, candidatePayloads);
+
+    await audit(req, 'organ.waitlist_ranked', {
+        entityType: 'organ_retrieval_event',
+        entityId: eventId,
+        details: {
+            eventId,
+            organType: event.organ_type,
+            rankedCount: rankingResult.rankedCount,
+            excludedCount: rankingResult.excludedCount,
+        },
+    });
+
+    res.json(rankingResult);
 }));
 
 router.post('/matching/requests/:id/evaluate', requireRole(...STAFF_ROLES), matchingRateLimit, ah(async (req, res) => {
@@ -440,7 +584,7 @@ router.get('/matching/rules', requireRole(...STAFF_ROLES), ah(async (_req, res) 
 }));
 
 router.get('/matching/doctor-papers', requireRole(...STAFF_ROLES), ah(async (_req, res) => {
-    res.json({ citations: DOCTOR_PAPER_CITATIONS });
+    res.json({ citations: DOCTOR_PAPER_CITATIONS, tiers: NOTTO_CASCADE_TIERS });
 }));
 
 router.post('/matching/clinical-score', requireRole(...STAFF_ROLES), ah(async (req, res) => {

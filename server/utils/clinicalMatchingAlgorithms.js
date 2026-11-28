@@ -35,6 +35,7 @@ export const DOCTOR_PAPER_CITATIONS = Object.freeze({
         journal: 'OPTN Technical Guidance',
         year: 2014,
         url: 'https://optn.transplant.hrsa.gov',
+        metric: 'EPTS (Estimated Post-Transplant Survival)',
     },
     KDRI_RAO_2009: {
         authors: 'Rao PS, Schaubel DE, Guidinger MK, et al.',
@@ -44,6 +45,7 @@ export const DOCTOR_PAPER_CITATIONS = Object.freeze({
         volume: '88(2)',
         pages: '231-236',
         doi: '10.1097/TP.0b013e3181ac620b',
+        metric: 'KDRI / KDPI (Kidney Donor Risk Index / Kidney Donor Profile Index)',
     },
     HLA_OPELZ_1999: {
         authors: 'Opelz G, Wujciak T, Döhler B.',
@@ -432,7 +434,6 @@ export function calculateEpts({
         explanation: `OPTN EPTS raw score ${Math.round(rawScore * 100) / 100} (${percentileEstimate}).`,
         citations: [
             DOCTOR_PAPER_CITATIONS.EPTS_OPTN_2014,
-            DOCTOR_PAPER_CITATIONS.KDRI_RAO_2009,
         ],
     };
 }
@@ -642,5 +643,384 @@ export function computeCompositeClinicalScore({
         coldIschemia: cit,
         recommendation: `Overall matching index ${compositeScore}% (${clinicalOutcome.replace(/_/g, ' ')}). Verified against doctor papers and clinical guidelines.`,
         citations: [...new Set(citations)],
+    };
+}
+
+export const NOTTO_CASCADE_TIERS = Object.freeze({
+    TIER_1_HOSPITAL: {
+        id: 1,
+        code: 'RETRIEVAL_HOSPITAL',
+        label: 'Hospital Level',
+        badge: '🏥 Host Hospital',
+        description: 'Candidate listed at the retrieval/host hospital centre',
+        priorityBonus: 40,
+    },
+    TIER_2_CITY: {
+        id: 2,
+        code: 'CITY_METRO',
+        label: 'City / District Pool',
+        badge: '🏙️ City / Metro',
+        description: 'Candidate within the same municipal/district transplant zone',
+        priorityBonus: 30,
+    },
+    TIER_3_STATE: {
+        id: 3,
+        code: 'STATE_SOTTO',
+        label: 'State SOTTO (Karnataka)',
+        badge: '🏛️ State SOTTO',
+        description: 'Candidate on the state-wide Karnataka SOTTO waitlist',
+        priorityBonus: 20,
+    },
+    TIER_4_REGIONAL: {
+        id: 4,
+        code: 'REGIONAL_ROTTO',
+        label: 'Regional ROTTO (Southern)',
+        badge: '🗺️ Regional ROTTO',
+        description: 'Candidate in the Southern Regional interstate network',
+        priorityBonus: 10,
+    },
+    TIER_5_NATIONAL: {
+        id: 5,
+        code: 'NATIONAL_NOTTO',
+        label: 'National NOTTO Pool',
+        badge: '🇮🇳 National NOTTO',
+        description: 'Pan-India national deceased-donor organ pool',
+        priorityBonus: 0,
+    },
+});
+
+function normalizeLocationString(str) {
+    if (!str || typeof str !== 'string') return '';
+    return str.trim().toLowerCase();
+}
+
+function computeAge(dobStr, nowMs = Date.now()) {
+    if (!dobStr) return 45;
+    const d = new Date(dobStr);
+    if (Number.isNaN(d.getTime())) return 45;
+    const diff = nowMs - d.getTime();
+    return Math.max(0, Math.floor(diff / (365.25 * 24 * 3600 * 1000)));
+}
+
+function resolveNottoTier(donorOrgan, candidate) {
+    const donorCentreId = donorOrgan?.centreId ?? donorOrgan?.centre_id;
+    const donorHospital = normalizeLocationString(donorOrgan?.centreName || donorOrgan?.centre_name || donorOrgan?.hospital);
+    const donorCity = normalizeLocationString(donorOrgan?.city);
+    const donorDistrict = normalizeLocationString(donorOrgan?.district);
+    const donorState = normalizeLocationString(donorOrgan?.state || 'karnataka');
+
+    const candCentreId = candidate?.centreId ?? candidate?.centre_id;
+    const candHospital = normalizeLocationString(candidate?.hospital || candidate?.centreName || candidate?.centre_name);
+    const candCity = normalizeLocationString(candidate?.city);
+    const candDistrict = normalizeLocationString(candidate?.district || candidate?.user_district);
+    const candState = normalizeLocationString(candidate?.state || 'karnataka');
+    const candRegion = normalizeLocationString(candidate?.region);
+
+    // Tier 1: Retrieval / Host Hospital
+    if ((donorCentreId && candCentreId && Number(donorCentreId) === Number(candCentreId)) ||
+        (donorHospital && candHospital && (donorHospital === candHospital || donorHospital.includes(candHospital) || candHospital.includes(donorHospital)))) {
+        return NOTTO_CASCADE_TIERS.TIER_1_HOSPITAL;
+    }
+
+    // Tier 2: City / Metro / District
+    if ((donorCity && candCity && donorCity === candCity) ||
+        (donorDistrict && candDistrict && donorDistrict === candDistrict)) {
+        return NOTTO_CASCADE_TIERS.TIER_2_CITY;
+    }
+
+    // Tier 3: State SOTTO (Karnataka or donor's home state)
+    if (candState === donorState || candState === 'karnataka') {
+        return NOTTO_CASCADE_TIERS.TIER_3_STATE;
+    }
+
+    // Tier 4: Regional ROTTO (Southern Region)
+    const southernStates = new Set(['karnataka', 'tamil nadu', 'kerala', 'andhra pradesh', 'telangana', 'puducherry']);
+    if (candRegion === 'southern' || southernStates.has(candState)) {
+        return NOTTO_CASCADE_TIERS.TIER_4_REGIONAL;
+    }
+
+    // Tier 5: National NOTTO
+    return NOTTO_CASCADE_TIERS.TIER_5_NATIONAL;
+}
+
+function computeSizeMatch(organType, donorOrgan, candidate) {
+    const norm = organType?.toLowerCase();
+    const donorWeight = Number(donorOrgan?.weightKg || donorOrgan?.weight_kg) || 70;
+    const recipWeight = Number(candidate?.weightKg || candidate?.weight_kg) || 70;
+
+    if (norm === 'liver') {
+        // Graft-to-recipient weight ratio (GRWR)
+        const graftWeightGrams = Number(donorOrgan?.graftWeightGrams || donorOrgan?.graft_weight_grams) || (donorWeight * 20); // ~20g per kg of donor
+        const grwr = Math.round((graftWeightGrams / (recipWeight * 1000)) * 10000) / 100; // e.g. 1.85%
+        const isOptimal = grwr >= 0.8 && grwr <= 2.2;
+        const sizePoints = isOptimal ? 10 : grwr >= 0.6 ? 5 : 2;
+        return {
+            metric: 'GRWR',
+            value: grwr,
+            unit: '%',
+            isOptimal,
+            sizePoints,
+            explanation: isOptimal
+                ? `Optimal GRWR (${grwr}%) within safe 0.8% - 2.2% window.`
+                : grwr < 0.8
+                    ? `Caution: Small-for-size graft risk (GRWR ${grwr}% < 0.8%).`
+                    : `Caution: Large-for-size graft ratio (GRWR ${grwr}% > 2.2%).`,
+        };
+    }
+
+    // Weight ratio for kidney, heart, lung, etc.
+    const weightRatio = Math.round((donorWeight / recipWeight) * 100) / 100;
+    const isOptimal = weightRatio >= 0.8 && weightRatio <= 1.25;
+    const isAcceptable = weightRatio >= 0.7 && weightRatio <= 1.4;
+    const sizePoints = isOptimal ? 10 : isAcceptable ? 5 : 2;
+
+    return {
+        metric: 'WEIGHT_RATIO',
+        value: weightRatio,
+        unit: 'ratio',
+        isOptimal,
+        sizePoints,
+        explanation: isOptimal
+            ? `Optimal anthropometric size match (donor/recipient weight ratio ${weightRatio}).`
+            : isAcceptable
+                ? `Acceptable size ratio (${weightRatio}).`
+                : `Caution: High size divergence (${weightRatio}).`,
+    };
+}
+
+/**
+ * Batch waitlist ranking of waiting recipients for an available deceased donor organ.
+ * 
+ * Rules:
+ * 1. Hard gates: Organ type match, active request, ABO compatibility, negative crossmatch.
+ * 2. Computes composite clinical score (Kamath/Kim MELD, OPTN EPTS, Opelz HLA, Patel Crossmatch).
+ * 3. Incorporates waiting time points, pediatric priority (< 18y), prior transplant, and size matching (GRWR/weight).
+ * 4. Sorts candidates by NOTTO allocation cascade (Hospital -> City -> State -> Regional -> National), then total score.
+ */
+export function rankRecipientsForOrgan(donorOrgan, waitingRecipients = [], options = {}) {
+    const rawOrgan = donorOrgan?.organType || donorOrgan?.organ_type || 'kidneys';
+    const normOrgan = rawOrgan.toLowerCase() === 'kidney' ? 'kidneys' : rawOrgan.toLowerCase();
+    const donorBlood = donorOrgan?.bloodType || donorOrgan?.blood_type || 'O+';
+    const nowMs = options.currentDate ? new Date(options.currentDate).getTime() : Date.now();
+
+    const rankedCandidates = [];
+    const excludedCandidates = [];
+
+    for (const candidate of Array.isArray(waitingRecipients) ? waitingRecipients : []) {
+        if (!candidate) continue;
+        const candId = candidate.id ?? candidate.requestId ?? candidate.request_id;
+        const rawCandOrgan = candidate.organType || candidate.organ_type || normOrgan;
+        const candOrgan = rawCandOrgan.toLowerCase() === 'kidney' ? 'kidneys' : rawCandOrgan.toLowerCase();
+        const candBlood = candidate.bloodType || candidate.blood_type || candidate.user_blood_type;
+
+        // Hard Gate 1: Organ Category Match
+        if (candOrgan !== normOrgan) {
+            excludedCandidates.push({
+                requestId: candId,
+                recipientId: candidate.recipientId ?? candidate.recipient_id,
+                patientName: candidate.patientName || candidate.patient_name || candidate.recipient_name || 'Patient',
+                bloodType: candBlood,
+                organType: candOrgan,
+                hospital: candidate.hospital,
+                reasonCode: 'ORGAN_TYPE_MISMATCH',
+                rejectionReason: `Requested organ (${candOrgan}) does not match donor organ (${normOrgan}).`,
+                gatesEvaluated: { organMatch: false, aboCompatible: null, crossmatchPassed: null },
+            });
+            continue;
+        }
+
+        // Hard Gate 2: Account / Request Status Check
+        if (candidate.status && !['pending', 'approved'].includes(candidate.status)) {
+            excludedCandidates.push({
+                requestId: candId,
+                recipientId: candidate.recipientId ?? candidate.recipient_id,
+                patientName: candidate.patientName || candidate.patient_name || candidate.recipient_name || 'Patient',
+                bloodType: candBlood,
+                organType: candOrgan,
+                hospital: candidate.hospital,
+                reasonCode: 'INACTIVE_REQUEST_STATUS',
+                rejectionReason: `Request status (${candidate.status}) is not active on the transplant waitlist.`,
+                gatesEvaluated: { organMatch: true, aboCompatible: null, crossmatchPassed: null },
+            });
+            continue;
+        }
+
+        // Hard Gate 3: ABO Blood Group Compatibility
+        const abo = checkAboCompatibility(donorBlood, candBlood);
+        if (!abo.isCompatible) {
+            excludedCandidates.push({
+                requestId: candId,
+                recipientId: candidate.recipientId ?? candidate.recipient_id,
+                patientName: candidate.patientName || candidate.patient_name || candidate.recipient_name || 'Patient',
+                bloodType: candBlood,
+                organType: candOrgan,
+                hospital: candidate.hospital,
+                reasonCode: 'ABO_INCOMPATIBLE',
+                rejectionReason: abo.explanation,
+                gatesEvaluated: { organMatch: true, aboCompatible: false, crossmatchPassed: null },
+                aboDetails: abo,
+            });
+            continue;
+        }
+
+        // Hard Gate 4: Pre-Transplant Crossmatch
+        const xmInput = candidate.crossmatchStatus || candidate.crossmatch_status || (candidate.crossmatchVerified || candidate.crossmatch_verified ? 'Negative' : null);
+        const xm = interpretCrossmatch(xmInput);
+        if (xm.status === 'POSITIVE') {
+            excludedCandidates.push({
+                requestId: candId,
+                recipientId: candidate.recipientId ?? candidate.recipient_id,
+                patientName: candidate.patientName || candidate.patient_name || candidate.recipient_name || 'Patient',
+                bloodType: candBlood,
+                organType: candOrgan,
+                hospital: candidate.hospital,
+                reasonCode: 'POSITIVE_CROSSMATCH',
+                rejectionReason: xm.explanation,
+                gatesEvaluated: { organMatch: true, aboCompatible: true, crossmatchPassed: false },
+                crossmatchDetails: xm,
+            });
+            continue;
+        }
+
+        // Passed all Hard Gates: Compute Clinical Matching & Allocation Metrics
+        const candidateAge = Number(candidate.age) || (candidate.date_of_birth ? computeAge(candidate.date_of_birth, nowMs) : 45);
+        const baseScore = computeCompositeClinicalScore({
+            organType: normOrgan,
+            donorBloodType: donorBlood,
+            recipientBloodType: candBlood,
+            donorHla: donorOrgan?.hlaTyping || donorOrgan?.hla,
+            recipientHla: candidate.hlaTyping || candidate.hla,
+            crossmatchStatus: xmInput,
+            liverLabs: candidate.liverLabs || candidate.labs,
+            kidneyHistory: candidate.kidneyHistory,
+            transitDurationSeconds: candidate.transitDurationSeconds,
+            donorAge: Number(donorOrgan?.age ?? donorOrgan?.donor_age ?? 40),
+            recipientAge: candidateAge,
+        });
+
+        // Waiting Time Points (Waitlist registration vintage or dialysis vintage)
+        let waitingDays = 0;
+        if (candidate.createdAt || candidate.created_at) {
+            const regMs = new Date(candidate.createdAt || candidate.created_at).getTime();
+            if (Number.isFinite(regMs) && regMs <= nowMs) {
+                waitingDays = Math.max(0, Math.round((nowMs - regMs) / (1000 * 86400)));
+            }
+        }
+        if (candidate.waitingDays || candidate.waiting_days) {
+            waitingDays = Math.max(waitingDays, Number(candidate.waitingDays || candidate.waiting_days));
+        }
+        const waitingTimePoints = Math.min(15, Math.round(waitingDays / 60));
+
+        // Pediatric Allocation Priority (NOTTO / UNOS: recipients < 18 years)
+        const isPediatric = candidateAge < 18 || Boolean(candidate.isPediatric || candidate.is_pediatric);
+        const pediatricPoints = isPediatric ? 15 : 0;
+
+        // Prior Solid Organ Transplant
+        const priorTransplant = Boolean(candidate.priorTransplant || candidate.prior_transplant);
+        const priorTransplantPoints = priorTransplant ? 5 : 0;
+
+        // Anthropometric Size Matching (GRWR for Liver, Weight ratio for others)
+        const sizeMatch = computeSizeMatch(normOrgan, donorOrgan, candidate);
+
+        // NOTTO Cascading Allocation Tier
+        const nottoTier = resolveNottoTier(donorOrgan, candidate);
+
+        // Calculate Final Total Matching Score
+        const totalScore = Math.min(100, Math.max(0,
+            baseScore.compositeScore + waitingTimePoints + pediatricPoints + priorTransplantPoints + sizeMatch.sizePoints - 10
+        ));
+
+        rankedCandidates.push({
+            requestId: candId,
+            recipientId: candidate.recipientId ?? candidate.recipient_id,
+            patientName: candidate.patientName || candidate.patient_name || candidate.recipient_name || 'Patient',
+            bloodType: candBlood,
+            organType: candOrgan,
+            hospital: candidate.hospital,
+            district: candidate.district || candidate.user_district,
+            city: candidate.city,
+            state: candidate.state || 'Karnataka',
+            age: candidateAge,
+            isPediatric,
+            urgency: candidate.urgency || 'normal',
+            waitingDays,
+            waitingTimePoints,
+            pediatricPoints,
+            priorTransplant,
+            priorTransplantPoints,
+            nottoTier,
+            sizeMatch,
+            clinicalScore: baseScore.compositeScore,
+            totalScore,
+            clinicalOutcome: baseScore.clinicalOutcome,
+            scoreBreakdown: {
+                baseClinicalScore: baseScore.compositeScore,
+                waitingTimePoints,
+                pediatricPoints,
+                priorTransplantPoints,
+                sizePoints: sizeMatch.sizePoints,
+                tierPriorityBonus: nottoTier.priorityBonus,
+            },
+            gatesEvaluated: { organMatch: true, aboCompatible: true, crossmatchPassed: xm.isCleared },
+            aboDetails: baseScore.abo,
+            hlaDetails: baseScore.hla,
+            crossmatchDetails: baseScore.crossmatch,
+            meldDetails: baseScore.meld,
+            eptsDetails: baseScore.epts,
+            coldIschemiaDetails: baseScore.coldIschemia,
+        });
+    }
+
+    // Sort ranked candidates:
+    // 1. NOTTO Cascade Tier ASC (Hospital -> City -> State -> Regional -> National)
+    // 2. Total Matching Score DESC
+    // 3. Waiting Days DESC
+    // 4. Request ID ASC
+    rankedCandidates.sort((a, b) => {
+        if (a.nottoTier.id !== b.nottoTier.id) {
+            return a.nottoTier.id - b.nottoTier.id;
+        }
+        if (b.totalScore !== a.totalScore) {
+            return b.totalScore - a.totalScore;
+        }
+        if (b.waitingDays !== a.waitingDays) {
+            return b.waitingDays - a.waitingDays;
+        }
+        return a.requestId - b.requestId;
+    });
+
+    // Assign integer ranks
+    rankedCandidates.forEach((cand, idx) => {
+        cand.rank = idx + 1;
+    });
+
+    // Sort excluded candidates stably by reasonCode, then requestId
+    excludedCandidates.sort((a, b) => a.reasonCode.localeCompare(b.reasonCode) || a.requestId - b.requestId);
+
+    return {
+        donorOrgan: {
+            id: donorOrgan.id ?? donorOrgan.eventId ?? donorOrgan.event_id,
+            organType: normOrgan,
+            bloodType: donorBlood,
+            centreId: donorOrgan.centreId ?? donorOrgan.centre_id,
+            centreName: donorOrgan.centreName || donorOrgan.centre_name,
+            district: donorOrgan.district,
+            city: donorOrgan.city,
+            state: donorOrgan.state || 'Karnataka',
+        },
+        rankedCandidates,
+        excludedCandidates,
+        totalEvaluated: waitingRecipients.length,
+        rankedCount: rankedCandidates.length,
+        excludedCount: excludedCandidates.length,
+        governingPolicy: 'NOTTO_THOTA_2014_CASCADING_CASCADE',
+        doctorPaperCitations: [
+            DOCTOR_PAPER_CITATIONS.NOTTO_THOTA_2014,
+            DOCTOR_PAPER_CITATIONS.CROSSMATCH_PATEL_TERASAKI_1969,
+            DOCTOR_PAPER_CITATIONS.HLA_OPELZ_1999,
+            normOrgan === 'liver' ? DOCTOR_PAPER_CITATIONS.MELD_KAMATH_2001 : DOCTOR_PAPER_CITATIONS.EPTS_OPTN_2014,
+            DOCTOR_PAPER_CITATIONS.KDRI_RAO_2009,
+            DOCTOR_PAPER_CITATIONS.CIT_KAYLER_2011,
+        ].filter(Boolean),
     };
 }

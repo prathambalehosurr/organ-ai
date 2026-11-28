@@ -8,6 +8,9 @@ import {
     calculateEpts,
     assessColdIschemiaSafety,
     computeCompositeClinicalScore,
+    rankRecipientsForOrgan,
+    NOTTO_CASCADE_TIERS,
+    DOCTOR_PAPER_CITATIONS,
     normalizeBloodType,
 } from '../utils/clinicalMatchingAlgorithms.js';
 
@@ -217,4 +220,275 @@ test('Composite clinical score combines biological gates, urgency, and logistics
     assert.ok(match.meld.calculated);
     assert.equal(match.coldIschemia.status, 'OPTIMAL_SAFE');
     assert.ok(match.citations.length >= 4);
+});
+
+test('Rao PS et al. (2009) is labeled KDRI/KDPI and EPTS is attributed to OPTN/UNOS', () => {
+    assert.equal(DOCTOR_PAPER_CITATIONS.KDRI_RAO_2009.journal, 'Transplantation');
+    assert.ok(DOCTOR_PAPER_CITATIONS.KDRI_RAO_2009.title.includes('Kidney Donor Risk Index'));
+    assert.equal(DOCTOR_PAPER_CITATIONS.KDRI_RAO_2009.metric, 'KDRI / KDPI (Kidney Donor Risk Index / Kidney Donor Profile Index)');
+
+    assert.ok(DOCTOR_PAPER_CITATIONS.EPTS_OPTN_2014.title.includes('Estimated Post-Transplant Survival (EPTS)'));
+    assert.equal(DOCTOR_PAPER_CITATIONS.EPTS_OPTN_2014.authors, 'OPTN / UNOS Kidney Transplantation Committee');
+
+    const epts = calculateEpts({ age: 30, diabetes: false, priorTransplant: false, dialysisVintageYears: 1 });
+    assert.equal(epts.citations.length, 1);
+    assert.equal(epts.citations[0].title, DOCTOR_PAPER_CITATIONS.EPTS_OPTN_2014.title);
+});
+
+test('rankRecipientsForOrgan performs NOTTO cascade ordering (Hospital -> City -> State -> Regional -> National)', () => {
+    const donorKidney = {
+        id: 501,
+        organType: 'kidneys',
+        bloodType: 'O+',
+        centreId: 10,
+        centreName: 'Victoria Hospital Bengaluru',
+        city: 'Bengaluru',
+        district: 'Bengaluru Urban',
+        state: 'Karnataka',
+        age: 38,
+        weightKg: 72,
+    };
+
+    const candidates = [
+        // Candidate A: State SOTTO level (Mysuru, Karnataka)
+        {
+            id: 101,
+            recipientId: 1,
+            patientName: 'State Patient A',
+            organType: 'kidneys',
+            bloodType: 'O+',
+            centreId: 20,
+            hospital: 'Mysuru Medical College',
+            district: 'Mysuru',
+            city: 'Mysuru',
+            state: 'Karnataka',
+            age: 45,
+            waitingDays: 500,
+            status: 'approved',
+        },
+        // Candidate B: Host Hospital level (Victoria Hospital, centreId 10)
+        {
+            id: 102,
+            recipientId: 2,
+            patientName: 'Host Hospital Patient B',
+            organType: 'kidneys',
+            bloodType: 'O+',
+            centreId: 10,
+            hospital: 'Victoria Hospital Bengaluru',
+            district: 'Bengaluru Urban',
+            city: 'Bengaluru',
+            state: 'Karnataka',
+            age: 42,
+            waitingDays: 100,
+            status: 'approved',
+        },
+        // Candidate C: Regional ROTTO level (Chennai, Tamil Nadu)
+        {
+            id: 103,
+            recipientId: 3,
+            patientName: 'Regional Patient C',
+            organType: 'kidneys',
+            bloodType: 'O+',
+            centreId: 30,
+            hospital: 'Apollo Chennai',
+            district: 'Chennai',
+            city: 'Chennai',
+            state: 'Tamil Nadu',
+            region: 'Southern',
+            age: 48,
+            waitingDays: 700,
+            status: 'approved',
+        },
+        // Candidate D: City / Metro pool level (Bengaluru Urban, Manipal Hospital)
+        {
+            id: 104,
+            recipientId: 4,
+            patientName: 'City Patient D',
+            organType: 'kidneys',
+            bloodType: 'O+',
+            centreId: 11,
+            hospital: 'Manipal Hospital HAL',
+            district: 'Bengaluru Urban',
+            city: 'Bengaluru',
+            state: 'Karnataka',
+            age: 39,
+            waitingDays: 250,
+            status: 'approved',
+        },
+        // Candidate E: National NOTTO level (Delhi)
+        {
+            id: 105,
+            recipientId: 5,
+            patientName: 'National Patient E',
+            organType: 'kidneys',
+            bloodType: 'O+',
+            centreId: 40,
+            hospital: 'AIIMS Delhi',
+            district: 'New Delhi',
+            city: 'New Delhi',
+            state: 'Delhi',
+            age: 50,
+            waitingDays: 900,
+            status: 'approved',
+        },
+    ];
+
+    const result = rankRecipientsForOrgan(donorKidney, candidates);
+
+    assert.equal(result.rankedCount, 5);
+    assert.equal(result.excludedCount, 0);
+
+    // Rank 1 MUST be Host Hospital (Tier 1)
+    assert.equal(result.rankedCandidates[0].requestId, 102);
+    assert.equal(result.rankedCandidates[0].nottoTier.id, NOTTO_CASCADE_TIERS.TIER_1_HOSPITAL.id);
+    assert.equal(result.rankedCandidates[0].rank, 1);
+
+    // Rank 2 MUST be City / Metro (Tier 2)
+    assert.equal(result.rankedCandidates[1].requestId, 104);
+    assert.equal(result.rankedCandidates[1].nottoTier.id, NOTTO_CASCADE_TIERS.TIER_2_CITY.id);
+    assert.equal(result.rankedCandidates[1].rank, 2);
+
+    // Rank 3 MUST be State SOTTO (Tier 3)
+    assert.equal(result.rankedCandidates[2].requestId, 101);
+    assert.equal(result.rankedCandidates[2].nottoTier.id, NOTTO_CASCADE_TIERS.TIER_3_STATE.id);
+    assert.equal(result.rankedCandidates[2].rank, 3);
+
+    // Rank 4 MUST be Regional ROTTO (Tier 4)
+    assert.equal(result.rankedCandidates[3].requestId, 103);
+    assert.equal(result.rankedCandidates[3].nottoTier.id, NOTTO_CASCADE_TIERS.TIER_4_REGIONAL.id);
+    assert.equal(result.rankedCandidates[3].rank, 4);
+
+    // Rank 5 MUST be National NOTTO (Tier 5)
+    assert.equal(result.rankedCandidates[4].requestId, 105);
+    assert.equal(result.rankedCandidates[4].nottoTier.id, NOTTO_CASCADE_TIERS.TIER_5_NATIONAL.id);
+    assert.equal(result.rankedCandidates[4].rank, 5);
+});
+
+test('rankRecipientsForOrgan excludes ABO-incompatible, positive-crossmatch, and mismatched organ candidates', () => {
+    const donorLiver = {
+        id: 601,
+        organType: 'liver',
+        bloodType: 'A+',
+        centreId: 10,
+        centreName: 'Manipal Hospital',
+        district: 'Bengaluru Urban',
+        state: 'Karnataka',
+        age: 44,
+        weightKg: 75,
+        graftWeightGrams: 1500,
+    };
+
+    const candidates = [
+        // Candidate 1: Compatible A+ recipient (should pass)
+        {
+            id: 201,
+            patientName: 'Eligible Recipient',
+            organType: 'liver',
+            bloodType: 'A+',
+            status: 'approved',
+            district: 'Bengaluru Urban',
+            age: 46,
+            weightKg: 72,
+            crossmatchStatus: 'Negative Crossmatch',
+        },
+        // Candidate 2: Incompatible blood type (Donor A+ to Recipient B-)
+        {
+            id: 202,
+            patientName: 'Incompatible ABO Recipient',
+            organType: 'liver',
+            bloodType: 'B-',
+            status: 'approved',
+            district: 'Bengaluru Urban',
+            crossmatchStatus: 'Negative Crossmatch',
+        },
+        // Candidate 3: Positive Crossmatch
+        {
+            id: 203,
+            patientName: 'Positive Crossmatch Recipient',
+            organType: 'liver',
+            bloodType: 'A+',
+            status: 'approved',
+            district: 'Bengaluru Urban',
+            crossmatchStatus: 'Positive Flow Cytometry Crossmatch',
+        },
+        // Candidate 4: Organ mismatch (Requested kidneys for donor liver)
+        {
+            id: 204,
+            patientName: 'Kidney Requester',
+            organType: 'kidneys',
+            bloodType: 'A+',
+            status: 'approved',
+            district: 'Bengaluru Urban',
+        },
+        // Candidate 5: Inactive request status
+        {
+            id: 205,
+            patientName: 'Inactive Requester',
+            organType: 'liver',
+            bloodType: 'A+',
+            status: 'rejected',
+            district: 'Bengaluru Urban',
+        },
+    ];
+
+    const result = rankRecipientsForOrgan(donorLiver, candidates);
+
+    assert.equal(result.rankedCount, 1);
+    assert.equal(result.rankedCandidates[0].requestId, 201);
+    assert.equal(result.rankedCandidates[0].sizeMatch.metric, 'GRWR');
+    assert.equal(result.rankedCandidates[0].sizeMatch.isOptimal, true);
+
+    assert.equal(result.excludedCount, 4);
+    const codes = result.excludedCandidates.map((c) => c.reasonCode);
+    assert.ok(codes.includes('ABO_INCOMPATIBLE'));
+    assert.ok(codes.includes('POSITIVE_CROSSMATCH'));
+    assert.ok(codes.includes('ORGAN_TYPE_MISMATCH'));
+    assert.ok(codes.includes('INACTIVE_REQUEST_STATUS'));
+});
+
+test('rankRecipientsForOrgan awards pediatric priority to candidates under 18', () => {
+    const donorKidney = {
+        id: 701,
+        organType: 'kidneys',
+        bloodType: 'A+',
+        centreId: 10,
+        district: 'Bengaluru Urban',
+    };
+
+    const candidates = [
+        {
+            id: 301,
+            patientName: 'Adult Recipient',
+            organType: 'kidneys',
+            bloodType: 'A+',
+            centreId: 10,
+            age: 45,
+            waitingDays: 100,
+            status: 'approved',
+        },
+        {
+            id: 302,
+            patientName: 'Pediatric Recipient',
+            organType: 'kidneys',
+            bloodType: 'A+',
+            centreId: 10,
+            age: 12,
+            waitingDays: 100,
+            status: 'approved',
+        },
+    ];
+
+    const result = rankRecipientsForOrgan(donorKidney, candidates);
+    assert.equal(result.rankedCount, 2);
+
+    const pediaCand = result.rankedCandidates.find((c) => c.requestId === 302);
+    const adultCand = result.rankedCandidates.find((c) => c.requestId === 301);
+
+    assert.equal(pediaCand.isPediatric, true);
+    assert.equal(pediaCand.pediatricPoints, 15);
+    assert.equal(adultCand.isPediatric, false);
+    assert.equal(adultCand.pediatricPoints, 0);
+
+    // Pediatric candidate ranks #1 due to pediatric points bonus
+    assert.equal(result.rankedCandidates[0].requestId, 302);
 });

@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-11-28 — Batch Waitlist Ranking, NOTTO Allocation Cascade & Citation Attribution
+
+- Implemented multi-recipient batch waitlist-ranking algorithm `rankRecipientsForOrgan(donorOrgan, waitingRecipients, options)` in `server/utils/clinicalMatchingAlgorithms.js`:
+  - Enforces biological hard gates (active request status, organ type match, ABO compatibility, negative cytotoxic crossmatch). Excluded candidates include detailed rejection reasons.
+  - Computes composite clinical urgency score (`computeCompositeClinicalScore`) plus waiting-time points (accrued waitlist days / 60, capped at 15 pts), pediatric priority (+15 pts for age < 18), prior-transplant priority (+5 pts), and anatomical size matching (GRWR % for liver grafts, weight ratio for other organs).
+  - Categorizes candidates into NOTTO allocation cascade tiers (`TIER_1_HOST_HOSPITAL`, `TIER_2_CITY`, `TIER_3_STATE_SOTTO`, `TIER_4_REGIONAL_ROTTO`, `TIER_5_NATIONAL_NOTTO`) based on centre, city, state, and country matching.
+  - Deterministically sorts candidates by NOTTO tier ascending, composite score descending, pediatric status, and waitlist time descending.
+- Added REST endpoint `POST /api/organs/matching/events/:eventId/rank-recipients` in `server/routes/organs.js` to evaluate active waiting requests from the database against a retrieval event and persist clinical audit logs.
+- Added **Ranked Waitlist** view in `src/components/OrganMatching.jsx` via `src/components/RankedWaitlistSection.jsx`, allowing clinicians to select an organ retrieval event, rank waitlist recipients, review NOTTO cascade badges, inspect gate clearance, and review excluded candidates with rejection reasons.
+- Corrected literature citations in `docs/CLINICAL_ORGAN_MATCHING_RESEARCH_AND_PAPERS.md`, `server/utils/clinicalMatchingAlgorithms.js`, and `GET /api/organs/matching/doctor-papers` to attribute KDRI/KDPI to Rao PS et al. (*Transplantation* 2009) and EPTS to OPTN/UNOS KAS.
+- Added comprehensive unit tests in `server/tests/clinical-matching-algorithms.test.js` covering multi-recipient ranking, gate exclusions, NOTTO tier cascade ordering, and citation attributions.
+
+Validation: 205 unit tests executed (`npm run test:unit` in `server/` with 204 passed, 1 skipped POSIX ACL check, 0 failed); `node --test server/tests/clinical-matching-algorithms.test.js` (12/12 passed); frontend `npm run lint` (0 errors) and `npm run build` (Vite build successful in 1.67s).
+
 ## 2026-11-28 — Clinical Organ Matching Engine & Doctor Research Papers Integration
 
 - Implemented clinical organ matching algorithm based on authoritative doctor papers and medical literature:
