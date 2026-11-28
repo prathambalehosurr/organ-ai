@@ -20,6 +20,16 @@ See [CHANGELOG.md](CHANGELOG.md) and [docs/TRANSFORMATION_PLAN.md](docs/TRANSFOR
 
 ## Organ logistics decision support
 
+### Clinical Decision Support & Doctor Research Papers
+
+OrganAI implements peer-reviewed clinical matching models and decision-support algorithms based on authoritative medical publications:
+- **MELD & MELD-Na:** Kamath et al. (*Hepatology* 2001, 2007) and Kim et al. (*NEJM* 2008) for liver urgency and 90-day pre-transplant mortality prediction.
+- **EPTS & Longevity Matching:** OPTN/UNOS Kidney Allocation System and Rao et al. (*Transplantation* 2009) for kidney post-transplant survival matching.
+- **Immunological Compatibility:** HLA 6-antigen matching across HLA-A, -B, -DR (Opelz et al. 1999) and pre-transplant cytotoxic crossmatching (Patel & Terasaki *NEJM* 1969).
+- **Cold Ischemia Viability:** Organ-specific preservation limits across heart, lung, liver, pancreas, kidney, cornea, and tissues (ISHLT 2023, Kayler et al. 2011).
+- **Indian Allocation Hierarchy:** NOTTO & THOTA (1994, 2014) cascading framework (Hospital -> City -> SOTTO State -> ROTTO Region -> NOTTO National).
+- Complete documentation, mathematical derivations, and doctor citations are detailed in [docs/CLINICAL_ORGAN_MATCHING_RESEARCH_AND_PAPERS.md](docs/CLINICAL_ORGAN_MATCHING_RESEARCH_AND_PAPERS.md). An interactive simulator is available under the **Doctor Papers & Clinical Matching** tab in the transplant workspace.
+
 ### Organization-scoped transplant foundation
 
 Hospitals and organ banks can register for administrator review. After approval, the registering

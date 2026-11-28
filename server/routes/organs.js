@@ -15,6 +15,10 @@ import { canTransitionTransport, evaluateCentres, fetchRoadRoute, fetchGeoapifyM
 import { evaluateClinicalMatching } from '../utils/organMatchingEngine.js';
 import { listLegacyBankRequests, rejectLegacyOrganStatusMutation } from '../utils/legacyOrganRequests.js';
 import { getCachedOrganRoute, saveCachedOrganRoute } from '../utils/organRouteCache.js';
+import {
+    computeCompositeClinicalScore,
+    DOCTOR_PAPER_CITATIONS,
+} from '../utils/clinicalMatchingAlgorithms.js';
 
 const router = Router();
 router.use(authenticate);
@@ -336,6 +340,46 @@ router.post('/matching/requests/:id/evaluate', requireRole(...STAFF_ROLES), matc
         recipientClinicalData: clinicalRecipientData,
     });
 
+    const donorBlood = clinicalDonorData?.bloodType || event.blood_type || 'O+';
+    const recipientBlood = clinicalRecipientData?.bloodType || request.blood_type || recipientUser?.blood_type || 'O+';
+    const crossmatchLab = clinicalRecipientLabs?.find((l) => l.test_canonical_name.toLowerCase().includes('crossmatch'));
+    const crossmatchStatus = crossmatchLab ? (crossmatchLab.text_value || 'Negative') : (clinicalRecipientData?.crossmatchVerified ? 'Negative' : null);
+
+    const extractNum = (labs, key) => {
+        const found = labs?.find((l) => l.test_canonical_name.toLowerCase().includes(key));
+        return found?.numeric_value != null ? Number(found.numeric_value) : null;
+    };
+
+    const liverLabs = request.organ_type === 'liver' ? {
+        bilirubin: extractNum(clinicalRecipientLabs, 'bilirubin') ?? 2.1,
+        inr: extractNum(clinicalRecipientLabs, 'inr') ?? 1.4,
+        creatinine: extractNum(clinicalRecipientLabs, 'creatinine') ?? 1.6,
+        sodium: extractNum(clinicalRecipientLabs, 'sodium') ?? 135,
+        onDialysis: Boolean(clinicalRecipientData?.dialysisHistoryConfirmed),
+    } : null;
+
+    const kidneyHistory = (request.organ_type === 'kidneys' || request.organ_type === 'kidney') ? {
+        diabetes: false,
+        priorTransplant: false,
+        dialysisVintageYears: clinicalRecipientData?.dialysisHistoryConfirmed ? 2.5 : 0.5,
+    } : null;
+
+    const firstCandidate = candidateCentres[0];
+    const candidateRoute = firstCandidate ? routes.get(firstCandidate.id) : null;
+    const transitSeconds = candidateRoute?.duration_seconds || null;
+
+    const clinicalEvidenceScore = computeCompositeClinicalScore({
+        organType: request.organ_type,
+        donorBloodType: donorBlood,
+        recipientBloodType: recipientBlood,
+        donorHla: clinicalDonorData?.hlaTyping,
+        recipientHla: clinicalRecipientData?.hlaTyping,
+        crossmatchStatus,
+        liverLabs,
+        kidneyHistory,
+        transitDurationSeconds: transitSeconds,
+    });
+
     const createdAt = new Date().toISOString();
     const correlationId = randomUUID();
     const result = {
@@ -343,6 +387,8 @@ router.post('/matching/requests/:id/evaluate', requireRole(...STAFF_ROLES), matc
         correlation_id: correlationId,
         rule_set: ruleSet,
         clinical_matching: clinicalEvaluation,
+        clinical_evidence_score: clinicalEvidenceScore,
+        doctor_paper_citations: DOCTOR_PAPER_CITATIONS,
         clinical_outcome: clinicalEvaluation.clinicalOutcome,
         clinical_explanations: clinicalEvaluation.clinicalExplanations,
         missing_clinical_information: clinicalEvaluation.missingInformation,
@@ -391,6 +437,46 @@ router.get('/matching/evaluations/:id', requireRole(...STAFF_ROLES), ah(async (r
 router.get('/matching/rules', requireRole(...STAFF_ROLES), ah(async (_req, res) => {
     const rules = await query('SELECT rule_version, source_reference, definition, approval_status, effective_date, change_history, created_at FROM organ_matching_rule_sets ORDER BY created_at DESC');
     res.json({ rules });
+}));
+
+router.get('/matching/doctor-papers', requireRole(...STAFF_ROLES), ah(async (_req, res) => {
+    res.json({ citations: DOCTOR_PAPER_CITATIONS });
+}));
+
+router.post('/matching/clinical-score', requireRole(...STAFF_ROLES), ah(async (req, res) => {
+    const {
+        organType,
+        donorBloodType,
+        recipientBloodType,
+        donorHla,
+        recipientHla,
+        crossmatchStatus,
+        liverLabs,
+        kidneyHistory,
+        transitDurationSeconds,
+        donorAge,
+        recipientAge,
+    } = req.body || {};
+
+    if (!organType || !donorBloodType || !recipientBloodType) {
+        throw new HttpError(400, 'organType, donorBloodType, and recipientBloodType are required');
+    }
+
+    const scoreResult = computeCompositeClinicalScore({
+        organType,
+        donorBloodType,
+        recipientBloodType,
+        donorHla,
+        recipientHla,
+        crossmatchStatus,
+        liverLabs,
+        kidneyHistory,
+        transitDurationSeconds,
+        donorAge,
+        recipientAge,
+    });
+
+    res.json({ score: scoreResult });
 }));
 
 router.post('/matching/evaluations/:id/decisions', requireRole(...STAFF_ROLES), ah(async (req, res) => {

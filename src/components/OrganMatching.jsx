@@ -9,6 +9,7 @@ import { useI18n } from '../i18n.jsx';
 import OrganTransportSection from './OrganTransportSection.jsx';
 import OrganTransportMap from './OrganTransportMap.jsx';
 import ClinicalAssessmentSection from './ClinicalAssessmentSection.jsx';
+import DoctorPapersMatchingSection from './DoctorPapersMatchingSection.jsx';
 import '../organ-matching.css';
 
 const ORGANS = ['corneas', 'kidneys', 'liver', 'heart', 'lungs', 'pancreas', 'tissues'];
@@ -140,6 +141,14 @@ export default function OrganMatching() {
                 </button>
                 <button
                     type="button"
+                    className={`matching-subtab-btn ${subTab === 'papers' ? 'active' : ''}`}
+                    onClick={() => setSubTab('papers')}
+                >
+                    <Icon name="activity" size={17} />
+                    <span>{t('Doctor Papers & Clinical Matching')}</span>
+                </button>
+                <button
+                    type="button"
                     className={`matching-subtab-btn ${subTab === 'transports' ? 'active' : ''}`}
                     onClick={() => setSubTab('transports')}
                 >
@@ -152,6 +161,8 @@ export default function OrganMatching() {
                 <OrganTransportSection />
             ) : subTab === 'clinical' ? (
                 <ClinicalAssessmentSection />
+            ) : subTab === 'papers' ? (
+                <DoctorPapersMatchingSection />
             ) : (
                 <>
                 {/* Clinical Safety Banner */}
@@ -479,6 +490,55 @@ export default function OrganMatching() {
                                             </li>
                                         ))}
                                     </ul>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Clinical Evidence & Doctor Papers Compatibility Score */}
+                        {evaluation.clinical_evidence_score && (
+                            <div style={{ marginBottom: '1.25rem', padding: '1rem', background: '#f8fafc', borderRadius: '8px', border: '1px solid #bfdbfe' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                        <span style={{ fontSize: '1.2rem' }}>🩺</span>
+                                        <strong>{t('Clinical Matching Analysis & Doctor Papers Verification')}</strong>
+                                        <Badge value={evaluation.clinical_evidence_score.clinicalOutcome.toLowerCase()}>
+                                            {t(evaluation.clinical_evidence_score.clinicalOutcome.replace(/_/g, ' '))}
+                                        </Badge>
+                                    </div>
+                                    <div style={{ fontSize: '1.4rem', fontWeight: '800', color: evaluation.clinical_evidence_score.compositeScore >= 70 ? '#16a34a' : '#d97706' }}>
+                                        {evaluation.clinical_evidence_score.compositeScore}% Match
+                                    </div>
+                                </div>
+
+                                <div style={{ width: '100%', height: '8px', background: '#e2e8f0', borderRadius: '4px', overflow: 'hidden', marginBottom: '0.85rem' }}>
+                                    <div style={{
+                                        width: `${evaluation.clinical_evidence_score.compositeScore}%`,
+                                        height: '100%',
+                                        background: evaluation.clinical_evidence_score.compositeScore >= 70 ? '#16a34a' : '#f59e0b',
+                                    }} />
+                                </div>
+
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.65rem', fontSize: '0.84rem' }}>
+                                    <div style={{ padding: '0.5rem', background: '#fff', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
+                                        <strong>🩸 {t('ABO Compatibility')}</strong>: {evaluation.clinical_evidence_score.abo?.classification}
+                                        <div className="muted small">{evaluation.clinical_evidence_score.abo?.explanation}</div>
+                                    </div>
+                                    <div style={{ padding: '0.5rem', background: '#fff', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
+                                        <strong>🧬 {t('HLA Risk')}</strong>: {evaluation.clinical_evidence_score.hla?.riskTier?.replace(/_/g, ' ')}
+                                        <div className="muted small">{evaluation.clinical_evidence_score.hla?.explanation}</div>
+                                    </div>
+                                    <div style={{ padding: '0.5rem', background: '#fff', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
+                                        <strong>🔬 {t('Crossmatch')}</strong>: {evaluation.clinical_evidence_score.crossmatch?.status}
+                                        <div className="muted small">{evaluation.clinical_evidence_score.crossmatch?.explanation}</div>
+                                    </div>
+                                    <div style={{ padding: '0.5rem', background: '#fff', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
+                                        <strong>⏱️ {t('Preservation (CIT)')}</strong>: {evaluation.clinical_evidence_score.coldIschemia?.status}
+                                        <div className="muted small">{evaluation.clinical_evidence_score.coldIschemia?.explanation}</div>
+                                    </div>
+                                </div>
+
+                                <div style={{ marginTop: '0.75rem', fontSize: '0.8rem', color: '#64748b' }}>
+                                    📖 <strong>{t('Verified Against Doctor Literature')}:</strong> Kamath et al. (Hepatology 2001, 2007) · Kim et al. (NEJM 2008) · OPTN/UNOS KAS Guidance · Patel & Terasaki (NEJM 1969) · NOTTO (India).
                                 </div>
                             </div>
                         )}

@@ -1,6 +1,21 @@
 # Changelog
 
-## 2026-10-25 — macOS / MySQL 8 Migration Compatibility Fix
+## 2026-11-28 — Clinical Organ Matching Engine & Doctor Research Papers Integration
+
+- Implemented clinical organ matching algorithm based on authoritative doctor papers and medical literature:
+  - MELD and MELD-Na calculation based on Kamath et al. (*Hepatology* 2001, 2007) and Kim et al. (*NEJM* 2008) with laboratory clamping, creatinine dialysis adjustments, serum sodium bounds, and 90-day waitlist mortality estimation.
+  - Kidney Estimated Post-Transplant Survival (EPTS) and longevity scoring based on OPTN/UNOS KAS and Rao et al. (*Transplantation* 2009).
+  - ABO solid-organ compatibility matrix with isogroup, compatible, and major incompatibility classification.
+  - HLA 6-antigen locus mismatch counting (HLA-A, -B, -DR) and risk-tier categorization based on Opelz et al. (*Rev Immunogenet* 1999) and Cecka (*Clin Transpl* 2005).
+  - Cytotoxic crossmatch clearance and hyperacute rejection barrier checks based on Patel & Terasaki (*NEJM* 1969).
+  - Cold Ischemia Time (CIT) viability thresholds across 7 organ categories based on ISHLT guidelines (2023) and Kayler et al. (*Transplantation* 2011).
+  - NOTTO & THOTA statutory deceased donor allocation cascade (Hospital -> City -> SOTTO State -> ROTTO Region -> NOTTO National).
+- Created comprehensive clinical literature and doctor papers synthesis in `docs/CLINICAL_ORGAN_MATCHING_RESEARCH_AND_PAPERS.md`.
+- Added interactive **Doctor Papers & Clinical Matching** tab and clinical scorecard in `src/components/OrganMatching.jsx` and `src/components/DoctorPapersMatchingSection.jsx`.
+- Added REST endpoints `GET /api/organs/matching/doctor-papers` and `POST /api/organs/matching/clinical-score` in `server/routes/organs.js`.
+- Added comprehensive unit test suite in `server/tests/clinical-matching-algorithms.test.js`.
+
+Validation: 201 unit tests executed (`npm run test:unit` in `server/` with 200 pass, 1 skipped, 0 fail); `npm run lint` (0 errors) and `npm run build` passed cleanly.
 
 - Update `0002_create_clinical_decision_support_foundation.sql` child foreign keys (`fk_lab_donor_assessment`, `fk_lab_recipient_assessment`) in table `organ_clinical_lab_results` to use `ON UPDATE RESTRICT` instead of `ON UPDATE CASCADE`, resolving MySQL 8 error 3823 where check constraints cannot reference foreign key columns with cascade actions.
 - Verify Apple Silicon macOS environment: dependencies installed, database initialized, all migrations applied, and full test suite passing.
