@@ -23,34 +23,80 @@ test('normalizeBloodType handles various text formats', () => {
 });
 
 test('ABO compatibility follows clinical solid organ rules', () => {
-    // Universal donor O
-    assert.equal(checkAboCompatibility('O+', 'O+').isCompatible, true);
-    assert.equal(checkAboCompatibility('O+', 'O+').isIdentical, true);
-    assert.equal(checkAboCompatibility('O+', 'A+').isCompatible, true);
-    assert.equal(checkAboCompatibility('O+', 'B+').isCompatible, true);
-    assert.equal(checkAboCompatibility('O+', 'AB+').isCompatible, true);
+    // Ground truth matrix for all 16 solid organ ABO donor -> recipient combinations
+    // Rules:
+    // Donor O: can give to O, A, B, AB (Universal Donor)
+    // Donor A: can give to A, AB only
+    // Donor B: can give to B, AB only
+    // Donor AB: can give to AB only (Universal Recipient)
+    const expected16Pairs = [
+        // Donor O
+        { donor: 'O+', recipient: 'O+', compatible: true, identical: true, class: 'IDENTICAL' },
+        { donor: 'O+', recipient: 'A+', compatible: true, identical: false, class: 'COMPATIBLE' },
+        { donor: 'O+', recipient: 'B+', compatible: true, identical: false, class: 'COMPATIBLE' },
+        { donor: 'O+', recipient: 'AB+', compatible: true, identical: false, class: 'COMPATIBLE' },
 
-    // Donor A
-    assert.equal(checkAboCompatibility('A+', 'A+').isCompatible, true);
-    assert.equal(checkAboCompatibility('A+', 'AB+').isCompatible, true);
-    assert.equal(checkAboCompatibility('A+', 'B+').isCompatible, false);
-    assert.equal(checkAboCompatibility('A+', 'O+').isCompatible, false);
+        // Donor A
+        { donor: 'A+', recipient: 'O+', compatible: false, identical: false, class: 'INCOMPATIBLE' },
+        { donor: 'A+', recipient: 'A+', compatible: true, identical: true, class: 'IDENTICAL' },
+        { donor: 'A+', recipient: 'B+', compatible: false, identical: false, class: 'INCOMPATIBLE' },
+        { donor: 'A+', recipient: 'AB+', compatible: true, identical: false, class: 'COMPATIBLE' },
 
-    // Donor B
-    assert.equal(checkAboCompatibility('B+', 'B+').isCompatible, true);
-    assert.equal(checkAboCompatibility('B+', 'AB+').isCompatible, true);
-    assert.equal(checkAboCompatibility('B+', 'A+').isCompatible, false);
-    assert.equal(checkAboCompatibility('B+', 'O+').isCompatible, false);
+        // Donor B
+        { donor: 'B+', recipient: 'O+', compatible: false, identical: false, class: 'INCOMPATIBLE' },
+        { donor: 'B+', recipient: 'A+', compatible: false, identical: false, class: 'INCOMPATIBLE' },
+        { donor: 'B+', recipient: 'B+', compatible: true, identical: true, class: 'IDENTICAL' },
+        { donor: 'B+', recipient: 'AB+', compatible: true, identical: false, class: 'COMPATIBLE' },
 
-    // Universal recipient AB
-    assert.equal(checkAboCompatibility('AB+', 'AB+').isCompatible, true);
-    assert.equal(checkAboCompatibility('AB+', 'A+').isCompatible, false);
-    assert.equal(checkAboCompatibility('AB+', 'B+').isCompatible, false);
-    assert.equal(checkAboCompatibility('AB+', 'O+').isCompatible, false);
+        // Donor AB
+        { donor: 'AB+', recipient: 'O+', compatible: false, identical: false, class: 'INCOMPATIBLE' },
+        { donor: 'AB+', recipient: 'A+', compatible: false, identical: false, class: 'INCOMPATIBLE' },
+        { donor: 'AB+', recipient: 'B+', compatible: false, identical: false, class: 'INCOMPATIBLE' },
+        { donor: 'AB+', recipient: 'AB+', compatible: true, identical: true, class: 'IDENTICAL' },
+    ];
 
-    // Missing data
+    assert.equal(expected16Pairs.length, 16, 'Must test exactly 16 donor-recipient combinations');
+
+    for (const pair of expected16Pairs) {
+        const result = checkAboCompatibility(pair.donor, pair.recipient);
+        assert.equal(
+            result.isCompatible,
+            pair.compatible,
+            `ABO compatibility failure for ${pair.donor} -> ${pair.recipient}: expected isCompatible=${pair.compatible}`
+        );
+        assert.equal(
+            result.classification,
+            pair.class,
+            `ABO classification failure for ${pair.donor} -> ${pair.recipient}: expected ${pair.class}`
+        );
+        if (pair.identical) {
+            assert.equal(result.isIdentical, true, `Expected ${pair.donor} -> ${pair.recipient} to be identical isogroup`);
+        }
+    }
+
+    // Explicit clinical invariants requested by clinical review:
+    // 1. Donor A+ -> Recipient O+ MUST be clinically INCOMPATIBLE (O recipients cannot receive A grafts due to anti-A isohemagglutinins)
+    const donorAtoRecipO = checkAboCompatibility('A+', 'O+');
+    assert.equal(donorAtoRecipO.isCompatible, false, 'Donor A+ -> Recipient O+ MUST be clinically INCOMPATIBLE');
+    assert.equal(donorAtoRecipO.classification, 'INCOMPATIBLE');
+    assert.ok(donorAtoRecipO.explanation.includes('Incompatible ABO barrier'));
+
+    // 2. Donor O+ -> Recipient A+ MUST be clinically COMPATIBLE (O is universal donor to A recipient)
+    const donorOtoRecipA = checkAboCompatibility('O+', 'A+');
+    assert.equal(donorOtoRecipA.isCompatible, true, 'Donor O+ -> Recipient A+ MUST be clinically COMPATIBLE');
+    assert.equal(donorOtoRecipA.classification, 'COMPATIBLE');
+    assert.ok(donorOtoRecipA.explanation.includes('Compatible ABO match'));
+
+    // 3. Rh factor combinations: Rh negative donor to Rh positive recipient and vice versa
+    assert.equal(checkAboCompatibility('O-', 'A+').isCompatible, true);
+    assert.equal(checkAboCompatibility('A-', 'O+').isCompatible, false);
+    assert.equal(checkAboCompatibility('A+', 'O-').isCompatible, false);
+
+    // 4. Missing or invalid data
     assert.equal(checkAboCompatibility(null, 'O+').isCompatible, false);
     assert.equal(checkAboCompatibility(null, 'O+').classification, 'INCOMPLETE_DATA');
+    assert.equal(checkAboCompatibility('A+', null).isCompatible, false);
+    assert.equal(checkAboCompatibility('A+', null).classification, 'INCOMPLETE_DATA');
 });
 
 test('HLA mismatch correctly evaluates 0 to 6 antigen mismatches', () => {
@@ -429,6 +475,16 @@ test('rankRecipientsForOrgan excludes ABO-incompatible, positive-crossmatch, and
             status: 'rejected',
             district: 'Bengaluru Urban',
         },
+        // Candidate 6: Clinically Incompatible blood type (Donor A+ to Recipient O+)
+        {
+            id: 206,
+            patientName: 'O+ Recipient with A+ Donor',
+            organType: 'liver',
+            bloodType: 'O+',
+            status: 'approved',
+            district: 'Bengaluru Urban',
+            crossmatchStatus: 'Negative Crossmatch',
+        },
     ];
 
     const result = rankRecipientsForOrgan(donorLiver, candidates);
@@ -438,11 +494,19 @@ test('rankRecipientsForOrgan excludes ABO-incompatible, positive-crossmatch, and
     assert.equal(result.rankedCandidates[0].sizeMatch.metric, 'GRWR');
     assert.equal(result.rankedCandidates[0].sizeMatch.isOptimal, true);
 
-    assert.equal(result.excludedCount, 4);
+    assert.equal(result.excludedCount, 5);
     const codes = result.excludedCandidates.map((c) => c.reasonCode);
     assert.ok(codes.includes('ABO_INCOMPATIBLE'));
     assert.ok(codes.includes('POSITIVE_CROSSMATCH'));
     assert.ok(codes.includes('ORGAN_TYPE_MISMATCH'));
+    assert.ok(codes.includes('INACTIVE_REQUEST_STATUS'));
+
+    // Specifically verify Candidate 6 (O+ recipient) is excluded due to ABO barrier with A+ donor
+    const oCandidate = result.excludedCandidates.find((c) => c.requestId === 206);
+    assert.ok(oCandidate, 'O+ recipient evaluated against A+ donor must be in excludedCandidates');
+    assert.equal(oCandidate.reasonCode, 'ABO_INCOMPATIBLE');
+    assert.equal(oCandidate.gatesEvaluated.aboCompatible, false);
+    assert.ok(oCandidate.rejectionReason.includes('Incompatible ABO barrier'));
     assert.ok(codes.includes('INACTIVE_REQUEST_STATUS'));
 });
 

@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-11-28 — Clinical ABO Compatibility Verification & Comprehensive Test Suite
+
+- Audited and verified solid organ ABO compatibility logic in `server/utils/clinicalMatchingAlgorithms.js`:
+  - Verified `checkAboCompatibility(donorTypeInput, recipientTypeInput)` parameter order and solid organ immunological matrix (Universal donor O; Donor A can donate to A and AB; Donor B to B and AB; Universal recipient AB).
+  - Confirmed all call sites across `server/routes/organs.js` and `server/utils/clinicalMatchingAlgorithms.js` pass donor blood type as argument 1 and recipient blood type as argument 2.
+- Added systematic 16-pair ground truth test suite in `server/tests/clinical-matching-algorithms.test.js` verifying every permutation of donor and recipient ABO blood types, plus Rh factors (`A-` to `O+`, `O-` to `A+`):
+  - Explicitly asserts that Donor A+ to Recipient O+ is clinically INCOMPATIBLE (`isCompatible = false`, `classification = 'INCOMPATIBLE'`).
+  - Explicitly asserts that Donor O+ to Recipient A+ is clinically COMPATIBLE (`isCompatible = true`, `classification = 'COMPATIBLE'`).
+  - Added Candidate 6 (O+ recipient evaluated against A+ donor) in `rankRecipientsForOrgan` exclusion test, confirming hard gate exclusion with `reasonCode = 'ABO_INCOMPATIBLE'`.
+- Enriched `server/scripts/seed-organ-logistics.js` with `excluded_abo_o` (Demo Excluded O+ Patient) alongside `tier1_pediatric` (A+, identical isogroup with A+ donor), demonstrating that O+ recipients evaluated against an A+ donor are excluded by the hard ABO gate despite negative crossmatch.
+- Added clinical ABO safety invariants to `server/tests/organs.test.js`:
+  - Asserts that for an A+ donor organ, no O+ or B+ recipient can appear in `rankedCandidates`.
+  - Asserts that an O+ candidate is present in `excludedCandidates` with `reasonCode = 'ABO_INCOMPATIBLE'`.
+
+Validation: 206 unit and integration tests passed (`npm run test:unit` in `server/` with 205 passed, 1 skipped, 0 failed); `node --test server/tests/clinical-matching-algorithms.test.js` (12/12 passed); `node --test server/tests/organs.test.js` (11/11 passed); `npm run lint` (0 errors) and `npm run build` (Vite build successful in 1.02s).
+
 ## 2026-11-28 — Live E2E Integration & UI Smoke Testing for Organ Matching
 
 - Enriched demo seed scripts (`server/scripts/seed-organ-logistics.js` and `server/scripts/seed-karnataka-demo.js`) to populate verified clinical assessments, HLA typings, MELD-Na labs, EPTS fields, and crossmatch tests:

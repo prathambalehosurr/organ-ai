@@ -450,10 +450,35 @@ test('Live API Integration: organ matching endpoints, ranked waitlist, doctor pa
                 }
             }
 
+            // Clinical ABO Safety Invariant:
+            // An A+ donor can ONLY rank A or AB recipients. O and B recipients MUST NEVER appear in rankedCandidates!
+            for (const ranked of rankData.rankedCandidates) {
+                assert.notEqual(
+                    ranked.bloodType,
+                    'O+',
+                    `Clinical safety violation: O+ recipient ${ranked.patientName} was ranked for an A+ donor!`
+                );
+                assert.notEqual(
+                    ranked.bloodType,
+                    'B+',
+                    `Clinical safety violation: B+ recipient ${ranked.patientName} was ranked for an A+ donor!`
+                );
+                assert.ok(
+                    ['A+', 'A-', 'AB+', 'AB-'].includes(ranked.bloodType),
+                    `Recipients ranked for an A+ donor must have blood type A or AB (got ${ranked.bloodType})`
+                );
+            }
+
             // Verify excluded candidates with exact rejection reasons
             const excludedReasons = rankData.excludedCandidates.map((c) => c.reasonCode);
             assert.ok(excludedReasons.includes('ABO_INCOMPATIBLE'), 'Must exclude candidate with ABO_INCOMPATIBLE reason');
             assert.ok(excludedReasons.includes('POSITIVE_CROSSMATCH'), 'Must exclude candidate with POSITIVE_CROSSMATCH reason');
+
+            // Verify that an O+ candidate was excluded explicitly for ABO barrier
+            const excludedO = rankData.excludedCandidates.find((c) => c.bloodType === 'O+');
+            assert.ok(excludedO, 'O+ recipient evaluated against A+ donor must be in excludedCandidates');
+            assert.equal(excludedO.reasonCode, 'ABO_INCOMPATIBLE');
+            assert.equal(excludedO.gatesEvaluated.aboCompatible, false);
 
             // Verify audit log entry in DB
             const [auditRow] = await query(
