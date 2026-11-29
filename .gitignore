@@ -8,3 +8,15 @@ obbs_demo*.sql
 *.sql.gz
 *.dump
 *.backup
+
+# Test and browser automation caches & binaries
+demo-video/
+playwright-cache/
+test-results/
+blob-report/
+playwright-report/
+*.exe
+
+# Analysis outputs & AST caches
+graphify-out/
+.graphify*

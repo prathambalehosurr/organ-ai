@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-11-29 — Repository Cleanup & Binary Artifact Removal
+
+- Purged unwanted binary executables, tool caches, and test artifacts from the Git repository:
+  - Removed `demo-video/playwright-cache/` containing executable binaries (`ffmpeg-win64.exe`, `PrintDeps.exe`) and installation links.
+  - Removed `graphify-out/` containing AST cache dumps, analysis artifacts, and JSON graph files.
+  - Updated `.gitignore` to permanently exclude `demo-video/`, `playwright-cache/`, `test-results/`, `graphify-out/`, `.graphify*`, and `*.exe`.
+
 ## 2026-11-29 — Engineering Team Handover & Technical Architecture Documentation
 
 - Authored comprehensive project handover documentation in `docs/PROJECT_HANDOVER_AND_ARCHITECTURE.md`:
