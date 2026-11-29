@@ -15,6 +15,7 @@ The PostgreSQL migration is in progress; the current API still uses MariaDB. See
 - **Organ & Tissue Donation Suite:** Citizen organ pledges (corneas, kidneys, liver, heart, lungs, pancreas, tissues), emergency contact nominations, hospital organ match waitlist, and downloadable official Karnataka Organ Donor Pledge Card.
 - **Comprehensive Blood Banking:** Role-based dashboards for donors, recipients, blood banks, and managers. Donation appointments, donor screening, campaigns, blood bag tracking, expiry warnings, hospital requests, and inter-bank transfers.
 - **Verified Security Architecture:** HttpOnly cookie sessions, signed CSRF protection, rate limiting, audit trail, and zero-leak credential management.
+- **Project Handover & Technical Architecture:** Complete developer & engineering team handover guide, ER diagrams, REST API specs, and setup instructions in [docs/PROJECT_HANDOVER_AND_ARCHITECTURE.md](docs/PROJECT_HANDOVER_AND_ARCHITECTURE.md).
 
 See [CHANGELOG.md](CHANGELOG.md) and [docs/TRANSFORMATION_PLAN.md](docs/TRANSFORMATION_PLAN.md) for transformation details and validation.
 

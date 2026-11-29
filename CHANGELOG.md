@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-11-29 — Engineering Team Handover & Technical Architecture Documentation
+
+- Authored comprehensive project handover documentation in `docs/PROJECT_HANDOVER_AND_ARCHITECTURE.md`:
+  - System architecture diagram and technology stack specifications (Node.js 22.12+, Express 4, MariaDB/MySQL, React 19, Vite 8).
+  - RBAC security matrix across 6 application personas (`donor`, `recipient`, `bloodbank`, `hospital`, `organ_bank`, `admin`).
+  - Mathematical models & medical literature foundations (MELD-Na, KDRI/KDPI, EPTS, 6-antigen HLA mismatch, Patel-Terasaki crossmatch, ISHLT cold ischemia limits).
+  - NOTTO statutory deceased donor allocation cascade and multi-recipient batch waitlist ranking flowchart.
+  - Complete REST API catalog covering authentication, notifications SSE, blood banking, and organ decision support.
+  - Development setup, database seeding, automated testing guide, and critical operational nuances (field mappings, audit action registration, PII isolation).
+- Updated `README.md` to reference the technical architecture and team handover guide.
+
 ## 2026-11-28 — Clinical ABO Compatibility Verification & Comprehensive Test Suite
 
 - Audited and verified solid organ ABO compatibility logic in `server/utils/clinicalMatchingAlgorithms.js`:
